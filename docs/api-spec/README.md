@@ -7,7 +7,6 @@
 | 문서번호 | PLD-DS-02-13 |
 | 문서버전 | 1.00 |
 | 작성자 / 작성일자 | 이상호 / 2026년 11월 23일 |
-| 원본 형식 | HWP (`PLD-DS-02-13_AI 기능별 API 명세서.hwp`) — 원본은 git에 올리지 않고 이 디렉터리의 마크다운으로 관리 |
 
 이 디렉터리는 원본 HWP 명세서의 내용을 FastAPI 구현에 쓰기 좋은 형태로 옮긴 것이다.
 원본 문서의 서술은 가능한 한 그대로 유지했고, 구현 관점의 메모는 `구현 메모` 절에 따로 적었다.
@@ -30,7 +29,7 @@
 | [05-accuracy-rag-examples-delete.md](05-accuracy-rag-examples-delete.md) | API 5 정확성 RAG 사례 삭제 API (원본 6장) |
 | [06-usage-query.md](06-usage-query.md) | API 6 기간별 토큰과 비용 조회 API (원본 7장) |
 | [error-codes.md](error-codes.md) | 6개 API의 오류 코드를 한 표로 통합 |
-| [deviations.md](deviations.md) | 명세와 현재 구현이 어긋나는 지점의 단일 기록. HWP 개정 시 대조 절차와 개정 이력 |
+| [deviations.md](deviations.md) | 명세와 현재 구현이 어긋나는 지점의 단일 기록. 개정 이력 포함 |
 | [examples/](examples/) | 원본의 입력, 출력 JSON 예시를 그대로 옮긴 파일. 테스트 픽스처로 사용 가능 |
 
 ## 1. 개요 (원본 1장)
@@ -136,12 +135,3 @@ ErrorResponse
 11. **API 6 집계 기준**: 요청 **종료 시각**(`completed_at`) 기준, `start_at` 포함, `end_at` 제외. 비용이 발생한 실패 요청도 포함한다. 기록이 없으면 HTTP 200에 `request_count: 0`, `records: []`, 합계 0.
 12. **비용 표현**: 모든 `cost` 값은 소수점 6자리 **문자열**(예: `"3.900000"`), 통화는 `KRW`.
 13. **원본 문서의 사소한 불일치**: 표지 문서버전은 1.00인데 제, 개정 이력은 0.1 초안이다. API 2 예시의 보호 구간 `QR`(184~186)은 괄호 구간 `(QR 코드)` 안에 있어 어차피 탐지 대상이 아니다. 표 번호가 [표 3]부터 시작한다(표 1, 2는 표지의 문서정보, 이력표로 추정).
-
-## 원본 재추출
-
-원본 HWP가 개정되면 명세 담당자의 로컬 전용 도구 `tools/hwp_extract.py`(git 미추적, 작업 서버 불필요)로 본문을 다시 뽑아 이 문서들과 대조한다.
-
-```bash
-python -m pip install olefile
-python -P tools/hwp_extract.py "<경로>/PLD-DS-02-13_AI 기능별 API 명세서.hwp" -o /tmp/spec_dump.txt
-```

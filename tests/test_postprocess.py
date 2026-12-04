@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -158,11 +159,119 @@ def test_p4_duplicates_after_trimming_collapse(client: TestClient, fake_llm: Fak
     assert post(client, text=text).json()["errors"] == [{"start_idx": 5, "end_idx": 9, "error_text": "리플릿을"}]
 
 
-def test_p4_overlapping_ai_results_are_both_returned(client: TestClient, fake_llm: FakeLLM) -> None:
-    """Q10-4: AI 결과끼리 겹치는 것은 명세에 제약이 없어 그대로 반환한다."""
-    text = "라이브 커머스 방송"
-    fake_llm.respond_with([{"start_idx": 0, "end_idx": 7}, {"start_idx": 4, "end_idx": 10}])
-    assert [e["error_text"] for e in post(client, text=text).json()["errors"]] == ["라이브 커머스", "커머스 방송"]
+# Q10-4 / Q12-4 (2026-12-04 확정): AI 결과끼리 겹치면 프롬프트 규칙 위반으로 보고 D16 재검토를 탄다.
+# 재검토를 다 써도 겹치면 502 대신 위치순으로 앞 구간만 남긴다.
+OVERLAP_TEXT = "라이브 커머스 방송"  # [0,7)=라이브 커머스, [4,10)=커머스 방송
+OVERLAPPING = [{"start_idx": 0, "end_idx": 7}, {"start_idx": 4, "end_idx": 10}]
+
+
+def test_p4_overlapping_ai_results_are_retried_with_feedback(client: TestClient, fake_llm: FakeLLM) -> None:
+    fake_llm.queue = [json.dumps({"errors": OVERLAPPING}), json.dumps({"errors": [{"start_idx": 0, "end_idx": 7}]})]
+    resp = post(client, text=OVERLAP_TEXT)
+    assert resp.status_code == 200
+    assert [e["error_text"] for e in resp.json()["errors"]] == ["라이브 커머스"]
+    assert len(fake_llm.calls) == 2
+    first, second = (json.loads(u) for _, u in fake_llm.calls)
+    assert "validation_feedback" not in first
+    assert "겹치면 안 됩니다" in second["validation_feedback"]
+    assert "[0,7)·[4,10)" in second["validation_feedback"]
+
+
+def test_p4_unresolved_overlap_keeps_first_span_instead_of_502(client: TestClient, fake_llm: FakeLLM) -> None:
+    fake_llm.respond_with(OVERLAPPING)  # 매 시도 같은 겹침
+    resp = post(client, text=OVERLAP_TEXT)
+    assert resp.status_code == 200 and len(fake_llm.calls) == 3
+    assert resp.json()["errors"] == [{"start_idx": 0, "end_idx": 7, "error_text": "라이브 커머스"}]
+    assert resp.json()["overlapping_errors"] == []
+
+
+def test_p4_unresolved_overlap_chain_keeps_non_overlapping_subset(client: TestClient, fake_llm: FakeLLM) -> None:
+    """[0,7) [4,10) [8,12): 두 번째는 첫째와 겹쳐 버리고, 세 번째는 첫째와 맞닿지 않지만 겹치지도 않아 남는다."""
+    text = "라이브 커머스 방송 안내"
+    fake_llm.respond_with(OVERLAPPING + [{"start_idx": 8, "end_idx": 13}])
+    errors = post(client, text=text).json()["errors"]
+    assert [(e["start_idx"], e["end_idx"]) for e in errors] == [(0, 7), (8, 13)]
+
+
+def test_p4_touching_ai_results_are_not_overlap(client: TestClient, fake_llm: FakeLLM) -> None:
+    text = "리플릿바우처"
+    fake_llm.respond_with([{"start_idx": 0, "end_idx": 3}, {"start_idx": 3, "end_idx": 6}])
+    resp = post(client, text=text)
+    assert len(fake_llm.calls) == 1
+    assert [e["error_text"] for e in resp.json()["errors"]] == ["리플릿", "바우처"]
+
+
+def test_p4_identical_duplicates_are_collapsed_without_retry(client: TestClient, fake_llm: FakeLLM) -> None:
+    fake_llm.respond_with([{"start_idx": 0, "end_idx": 7}, {"start_idx": 0, "end_idx": 7}])
+    resp = post(client, text=OVERLAP_TEXT)
+    assert len(fake_llm.calls) == 1
+    assert [e["error_text"] for e in resp.json()["errors"]] == ["라이브 커머스"]
+
+
+def test_p4_overlap_check_runs_after_edge_trimming(client: TestClient, fake_llm: FakeLLM) -> None:
+    """[0,4)='라이브 ' 는 [0,3) 으로, [3,7)=' 커머스' 는 [4,7) 로 다듬어지므로 겹치지 않는다."""
+    fake_llm.respond_with([{"start_idx": 0, "end_idx": 4}, {"start_idx": 3, "end_idx": 7}])
+    resp = post(client, text=OVERLAP_TEXT)
+    assert len(fake_llm.calls) == 1
+    assert [(e["start_idx"], e["end_idx"]) for e in resp.json()["errors"]] == [(0, 3), (4, 7)]
+
+
+def test_p4_overlap_with_invading_result_is_not_retried(client: TestClient, fake_llm: FakeLLM) -> None:
+    """침범 결과 [0,8) 이 정상 결과 [5,8) 을 포함해도 D14 대로 분리만 하고 재검토·삭제하지 않는다."""
+    text = "전담반과 리플릿"
+    fake_llm.respond_with([{"start_idx": 0, "end_idx": 8}, {"start_idx": 5, "end_idx": 8}])
+    resp = post(client, text=text, protected_spans=[{"start_idx": 0, "end_idx": 3, "error_text": "전담반"}])
+    assert len(fake_llm.calls) == 1
+    assert [e["error_text"] for e in resp.json()["errors"]] == ["리플릿"]
+    assert [e["error_text"] for e in resp.json()["overlapping_errors"]] == ["전담반과 리플릿"]
+
+
+def test_p4_same_start_overlap_keeps_shorter_span(client: TestClient, fake_llm: FakeLLM) -> None:
+    """시작이 같으면 (시작, 끝) 정렬상 짧은 구간이 앞이므로 그것을 남긴다."""
+    fake_llm.respond_with([{"start_idx": 0, "end_idx": 7}, {"start_idx": 0, "end_idx": 3}])
+    resp = post(client, text=OVERLAP_TEXT)
+    assert len(fake_llm.calls) == 3
+    assert [(e["start_idx"], e["end_idx"]) for e in resp.json()["errors"]] == [(0, 3)]
+
+
+def test_p4_format_error_and_overlap_share_retry_budget(client: TestClient, fake_llm: FakeLLM) -> None:
+    """형식 오류 1회 + 겹침 1회 뒤 세 번째 응답이 정상이면 200. 두 종류가 같은 재검토 횟수를 쓴다."""
+    fake_llm.queue = [
+        "not json",
+        json.dumps({"errors": OVERLAPPING}),
+        json.dumps({"errors": [{"start_idx": 0, "end_idx": 7}]}),
+    ]
+    resp = post(client, text=OVERLAP_TEXT)
+    assert resp.status_code == 200 and len(fake_llm.calls) == 3
+    feedbacks = [json.loads(u).get("validation_feedback", "") for _, u in fake_llm.calls]
+    assert "유효한 JSON 객체" in feedbacks[1] and "겹치면 안 됩니다" in feedbacks[2]
+    assert [e["error_text"] for e in resp.json()["errors"]] == ["라이브 커머스"]
+
+
+def test_p4_unresolved_overlap_drop_keeps_overlapping_errors_intact(client: TestClient, fake_llm: FakeLLM) -> None:
+    text = "전담반과 라이브 커머스 방송"  # 전담반 [0,3) 보호, 라이브 커머스 [5,12), 커머스 방송 [9,15)
+    fake_llm.respond_with(
+        [{"start_idx": 0, "end_idx": 3}, {"start_idx": 5, "end_idx": 12}, {"start_idx": 9, "end_idx": 15}]
+    )
+    resp = post(client, text=text, protected_spans=[{"start_idx": 0, "end_idx": 3, "error_text": "전담반"}])
+    assert len(fake_llm.calls) == 3
+    assert [e["error_text"] for e in resp.json()["errors"]] == ["라이브 커머스"]
+    assert [e["error_text"] for e in resp.json()["overlapping_errors"]] == ["전담반"]
+
+
+def test_p4_overlap_feedback_lists_at_most_ten_pairs(client: TestClient, fake_llm: FakeLLM) -> None:
+    text = "가" * 30
+    many = [{"start_idx": 0, "end_idx": 30}] + [{"start_idx": i, "end_idx": i + 1} for i in range(12)]  # 12쌍
+    fake_llm.queue = [json.dumps({"errors": many}), '{"errors": []}']
+    post(client, text=text)
+    fb = json.loads(fake_llm.calls[1][1])["validation_feedback"]
+    assert fb.count("[") == 20 and "외 2쌍" in fb
+
+
+def test_p4_overlap_feedback_uses_same_reasoning_effort(client: TestClient, fake_llm: FakeLLM) -> None:
+    fake_llm.queue = [json.dumps({"errors": OVERLAPPING}), '{"errors": []}']
+    post(client, text=OVERLAP_TEXT, reasoning_effort="high")
+    assert fake_llm.reasoning_efforts == ["high", "high"]
 
 
 def test_p4_response_text_is_byte_identical(client: TestClient) -> None:

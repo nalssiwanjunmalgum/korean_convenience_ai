@@ -2,6 +2,8 @@
 
 공공언어 진단, 관리 통합 지원 시스템의 AI 기능 API(정확성 검토, 용이성 검토, 정확성 RAG 사례 조회, 저장, 삭제, 사용량 조회)를 FastAPI로 구현하는 프로젝트.
 
+- [x] 12/04 부 용이성 API 구현 완료
+
 ## 구현 범위와 기술 스택
 
 - 1차 범위: **API 2 용이성 검토**(`POST /api/v1/ease/reviews`)만 구현. 나머지 5개는 명세만 보관
@@ -10,7 +12,7 @@
 
 ## 새 서버에서 환경 구축 (저장소만으로 가능)
 
-이 저장소는 추적 파일만으로 새 서버에서 바로 구축되도록 유지한다(2026-12-04 검증: 추적 파일 87개만 복사한 폴더에서 `uv sync` → 테스트 → 러너 dry-run 통과).
+이 저장소는 추적 파일만으로 새 서버에서 바로 구축되도록 유지한다(2026-12-04 검증: 추적 파일만 복사한 빈 폴더에서 `uv sync` → 테스트 → 러너 dry-run 통과).
 
 ```bash
 # 1) uv 설치 (Linux/macOS)  — Windows: powershell -c "irm https://astral.sh/uv/install.ps1 | iex"
@@ -30,8 +32,6 @@ uv run pytest -q                                   # 실제 LLM 호출 없음
 uv run python tools/eval500_runner.py tools/eval_cases/eval500.jsonl --dry-run   # 키 없이 동작
 uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
-
-저장소에 없는 것: API 키(`.env`), 원본 HWP 명세, 작업자 제공 파일, 실행 결과(`.hwp_scratch/`). 로컬 전용(미추적): HWP 재추출 도구, 다이어그램.
 
 ## 시작하기
 
@@ -56,9 +56,9 @@ curl -s http://127.0.0.1:8000/api/v1/ease/reviews   -H "Content-Type: applicatio
 | [app/](app/README.md) | FastAPI 애플리케이션 (설정, 인증, 오류, LLM 클라이언트, 라우터) |
 | [tests/](tests/README.md) | pytest 테스트 (FakeLLM 주입) |
 | [docs/](docs/README.md) | 명세 문서 |
-| [tools/](tools/README.md) | 평가 러너, 케이스 (HWP 도구는 로컬 전용) |
+| [tools/](tools/README.md) | 평가 러너, 케이스 |
 
-## 코드 검증 도구
+## 코드 검증 도구 (Claude plugin 참고)
 
 Claude Code 에 [ECC](https://github.com/affaan-m/ECC) 플러그인(`ecc@ecc`, 사용자 스코프)을 설치해 두었다. 코드 리뷰, 검증 시
 `fastapi-review`, `python-review`, `python-testing`, `security-review` 스킬과 `fastapi-reviewer`, `python-reviewer` 에이전트를 활용한다.
@@ -69,5 +69,3 @@ Claude Code 에 [ECC](https://github.com/affaan-m/ECC) 플러그인(`ecc@ecc`, �
 - [docs/api-spec/README.md](docs/api-spec/README.md) — API 명세 개요, 공통 규칙, 구현 메모
 - [docs/api-spec/error-codes.md](docs/api-spec/error-codes.md) — 오류 코드 통합표
 - [docs/api-spec/examples/](docs/api-spec/examples/) — 요청, 응답 JSON 예시(테스트 픽스처)
-
-명세의 원본은 HWP 문서(`PLD-DS-02-13_AI 기능별 API 명세서.hwp`)이며 `.gitignore`로 제외한다. 가공한 마크다운만 저장소에서 관리하고, 원본이 개정되면 로컬 전용 도구(`tools/hwp_extract.py`, git 미추적)로 본문을 다시 추출해 대조한다.

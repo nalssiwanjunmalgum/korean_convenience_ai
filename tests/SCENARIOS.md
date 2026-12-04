@@ -107,7 +107,11 @@
 | Q3-10 | 공백제거후에만보호경계인접 | 비침범반환 | `test_outer_whitespace_is_trimmed_before_overlap_classification` |
 | Q4-1 | 중복 제거, 정렬 | — | `test_duplicates_removed_and_sorted` |
 | Q4-2 | 다듬기 후 중복 | 하나로 | `test_p4_duplicates_after_trimming_collapse` |
-| Q4-3 | AI 결과끼리 겹침 (Q10-4) | 둘 다 반환 | `test_p4_overlapping_ai_results_are_both_returned` |
+| Q4-3 | AI 결과끼리 겹침 (Q10-4, 2026-12-04 확정) | 형식 오류와 같이 재검토(피드백에 겹친 쌍 명시), 같은 강도 | `test_p4_overlapping_ai_results_are_retried_with_feedback`, `test_p4_overlap_feedback_uses_same_reasoning_effort` |
+| Q4-3b | 재검토 소진 후에도 겹침 | 200, 위치순 앞 구간만 남김(502 아님) | `test_p4_unresolved_overlap_keeps_first_span_instead_of_502`, `test_p4_unresolved_overlap_chain_keeps_non_overlapping_subset` |
+| Q4-3c | 맞닿음, 동일 좌표 중복, 다듬기 후 비겹침 | 재검토 없이 200 | `test_p4_touching_ai_results_are_not_overlap`, `test_p4_identical_duplicates_are_collapsed_without_retry`, `test_p4_overlap_check_runs_after_edge_trimming` |
+| Q4-3d | 침범 결과가 정상 결과를 포함 / 소진 후 삭제 시 침범 배열 유지 | D14 분리만, 재검토, 삭제 없음 | `test_p4_overlap_with_invading_result_is_not_retried`, `test_p4_unresolved_overlap_drop_keeps_overlapping_errors_intact` |
+| Q4-3e | 형식 오류와 겹침이 재검토 횟수 공유 / 시작 같은 겹침 / 피드백 쌍 상한 10 | 200 | `test_p4_format_error_and_overlap_share_retry_budget`, `test_p4_same_start_overlap_keeps_shorter_span`, `test_p4_overlap_feedback_lists_at_most_ten_pairs` |
 | Q4-4 | 응답 text 동일 | — | `test_p4_response_text_is_byte_identical`, `test_protected_spans_optional_and_text_preserved` |
 | Q4-6 | 최상위text/errors/overlapping_errors, 비침범항목3필드, 문구일치 | — | `test_p4_error_items_have_exactly_three_fields` |
 | Q4-7 | 결과 0건 | 두배열모두 `[]` | `test_no_errors_returns_empty_list` |

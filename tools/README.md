@@ -12,5 +12,3 @@
 2026-12-03 보호 침범 분리: 평가 도구는 `errors`의hit/miss/extra와 `overlapping_errors`의침범건수를구분한다. 원시저장에는두배열을모두보존한다. `expected`문구기반간이평가이므로gold좌표형식의eval500평가는별도좌표평가어댑터를사용한다.
 
 추론 강도는 `--reasoning-effort low|medium|high`로 지정하며 기본medium입니다. 원시로그에도전달값을기록합니다.
-
-HWP 재추출, 대조 도구(`hwp_extract.py`, `hwp_diff.py`)와 `diagrams/` 는 명세 담당자의 로컬 전용이라 git 에 올리지 않는다(2026-12-04).

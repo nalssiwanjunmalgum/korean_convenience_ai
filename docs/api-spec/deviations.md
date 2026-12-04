@@ -29,6 +29,7 @@
 
 | D9 | 빈 원문 | [표 7] `text` "공문 전체 문자열" | 빈 값 허용 여부 없음 | 비어 있거나 공백, 줄바꿈만이면 400 `INVALID_REQUEST`, AI 미호출 | `app/services/ease_review.py` | 확정 (2026-12-02, HWP [표 7], [표 9] 보충 필요) |
 | D10 | 보호 구간 간 겹침, 중복 | [표 7] `protected_spans` | 구간 간 제약 없음 | 호출 시스템이 보낸 구간끼리 겹치거나 같으면 400 `INVALID_ERROR_RANGE`. 맞닿음(end==start)은 허용. 서버가 병합한 괄호 구간은 검사 대상 아님 | `app/services/spans.py` `validate_no_span_overlap` | 확정 (2026-12-02, HWP [표 7], [표 9] 보충 필요) |
+| D18 | AI 결과끼리 겹침 | 3.2 [표 8] `errors[]` | 결과 간 겹침 처리 없음 | 비침범 결과(`errors`) 사이에 겹침이 있으면 프롬프트 규칙 위반으로 보고 겹친 쌍(최대 10쌍)을 `validation_feedback` 에 적어 재검토(D16 횟수, 같은 추론 강도 공유). 재검토를 다 써도 겹치면 502 대신 위치순 앞 구간만 남기고 경고 로그. 맞닿음, 동일 좌표 중복은 겹침이 아님(중복은 하나로). 침범 결과(`overlapping_errors`)는 D14 대로 재시도 없이 분리 반환 | `app/services/ease_review.py` `review`, 테스트 `test_p4_*` | 확정 (2026-12-04 Q12-4, HWP 3.2 본문 보충 필요) |
 | D11 | 모르는 필드, 유니코드 정규화 | [표 7], 1장 "코드 포인트 기준" | 명시 없음 | 모르는 JSON 필드는 무시(확장성). 유니코드는 정규화 없이 코드 포인트 엄격 비교 | `app/schemas/*`, `validate_input_spans` | 확정 (2026-12-02, 명세와 일치, HWP 수정 불필요) |
 
 ## 3. 명세 범위 밖 내부 동작 (LLM 입력 구성)
@@ -58,19 +59,6 @@
 | 항목 | 현재 구현 | 반영 필요 |
 |---|---|---|
 | D14 침범 결과 분리 반환 | 보호, 괄호 침범으로 요청 전체를 실패시키지 않음. HTTP200에 `errors`(비침범), `overlapping_errors`(침범)를 반환. 침범 항목은Span＋`overlap_types`(`parenthesis`, `protected_span`, 둘 다 가능). 전부침범, 침범없음도 두배열을반환. 두배열각각중복제거, 정렬. 형식, 좌표502와입력400은유지 | HWP 3.2출력구조, [표8], [표9]침범502두행 및후처리설명. 원본HWP는수정하지않음 |
-
-## HWP 개정 시 대조 절차 (명세 담당자 로컬 전용 — 아래 도구는 git 에 올리지 않음, 작업 서버 불필요)
-
-1. 개정판 HWP 를 gitignore 대상인 `.hwp_scratch/input/` 에 복사한다(원본은 git 에 올리지 않는다).
-2. 본문을 재추출한다.
-   ```bash
-   uv run --with olefile python -P tools/hwp_extract.py .hwp_scratch/input/<개정판>.hwp -o .hwp_scratch/dump_new.txt
-   ```
-3. 기준선은 `docs/api-spec/*.md` 다(초판 추출본을 표, 문단 단위로 전수 대조해 옮겼다). 재추출본의 모든 문단, 표 행이 기준선에 있는지 확인하고, 없는 것이 "변경, 추가", 기준선에만 있는 것이 "삭제"다.
-   ```bash
-   uv run python tools/hwp_diff.py .hwp_scratch/dump_new.txt docs/api-spec
-   ```
-4. 변경된 문단을 해당 `docs/api-spec/0N-*.md` 에 반영하고, 이 파일의 관련 항목 상태를 `명세 반영` 으로 바꾼다. 변경 요지는 아래 개정 이력에 한 줄 추가한다.
 
 ## 명세 개정 이력 (구현 측 기록)
 
