@@ -22,7 +22,7 @@ uv sync
 # 3') uv 를 쓰지 않는 서버: Python 3.12 가상환경에 pip 로 설치 (requirements.txt 는 uv.lock 에서 생성한 고정 버전)
 #     python3.12 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
 # 4) 설정: 키는 저장소에 없다. .env.example 을 복사해 키·모델을 넣는다
-cp .env.example .env   # LLM_API_KEY(Upstage 키) / SOLAR_API_KEY(같은 키) / API_KEYS 채우기
+cp .env.example .env   # [필수] LLM_API_KEY(Upstage 키), API_KEYS(우리가 발급) 2개만 채움. 나머지는 유지 (파일 상단 안내 참고)
 # 5) 검증 — 한 번에: 설치 → 테스트 → 실제 LLM 1건 → 서버 기동·API 1건 (키 없으면 --no-live)
 bash scripts/bootstrap_check.sh
 # 또는 개별로
@@ -37,7 +37,7 @@ uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 ```bash
 uv sync                      # .venv 생성 + 런타임/개발 의존성 설치
-cp .env.example .env         # 키·모델·한도 설정 (.env 는 git 제외)
+cp .env.example .env         # LLM_API_KEY, API_KEYS 채움 (.env 는 git 제외)
 uv run uvicorn app.main:app --reload   # http://127.0.0.1:8000/docs
 uv run pytest                # 테스트 (실제 LLM 호출 없음)
 uv run ruff check . && uv run mypy app tests tools
@@ -46,7 +46,7 @@ uv run ruff check . && uv run mypy app tests tools
 호출 예시:
 
 ```bash
-curl -s http://127.0.0.1:8000/api/v1/ease/reviews   -H "Content-Type: application/json" -H "Authorization: Bearer dev-key-1"   -d @docs/api-spec/examples/api2-ease-reviews.request.json
+curl -s http://127.0.0.1:8000/api/v1/ease/reviews   -H "Content-Type: application/json" -H "Authorization: Bearer <API_KEYS 에 넣은 키>"   -d @docs/api-spec/examples/api2-ease-reviews.request.json
 ```
 
 ## 디렉터리
