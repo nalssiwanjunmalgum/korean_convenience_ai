@@ -34,3 +34,7 @@ diagrams/
 # HWP 재추출·대조 도구는 로컬 전용 (작업 서버 불필요, git 제외, 2026-12-04)
 tools/hwp_diff.py
 tools/hwp_extract.py
+
+# 부트스트랩 점검 스크립트 로그·pip 가상환경
+.bootstrap_check/
+.venv-pip/

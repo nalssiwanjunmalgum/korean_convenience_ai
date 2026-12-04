@@ -19,9 +19,13 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 git clone <repo-url> && cd korean_convenience_ai
 # 3) Python 3.12 + 의존성 (uv 가 .python-version 에 맞는 Python 을 자동으로 받는다)
 uv sync
+# 3') uv 를 쓰지 않는 서버: Python 3.12 가상환경에 pip 로 설치 (requirements.txt 는 uv.lock 에서 생성한 고정 버전)
+#     python3.12 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
 # 4) 설정: 키는 저장소에 없다. .env.example 을 복사해 키·모델을 넣는다
 cp .env.example .env   # LLM_API_KEY(Upstage 키) / SOLAR_API_KEY(같은 키) / API_KEYS 채우기
-# 5) 검증
+# 5) 검증 — 한 번에: 설치 → 테스트 → 실제 LLM 1건 → 서버 기동·API 1건 (키 없으면 --no-live)
+bash scripts/bootstrap_check.sh
+# 또는 개별로
 uv run pytest -q                                   # 실제 LLM 호출 없음
 uv run python tools/eval500_runner.py tools/eval_cases/eval500.jsonl --dry-run   # 키 없이 동작
 uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
