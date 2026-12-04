@@ -123,7 +123,8 @@ class EaseReviewService:
             # AI 결과끼리 겹침(Q12-4, 2026-12-04 확정): 프롬프트 규칙 위반이므로 형식 오류와 같이 재검토한다.
             # 검사는 호출 시스템이 하이라이트하는 비침범 결과(errors) 사이에서만 한다. 침범 결과는 D14 대로
             # 분리 반환되므로 재검토 사유가 되지 않고, 침범 결과와 겹친다는 이유로 정상 결과를 버리지 않는다.
-            # 재검토를 다 써도 겹치면 502 대신 위치순으로 앞 구간만 남긴다(문서 전체를 실패시키지 않음).
+            # 재검토를 다 써도 겹치면 502 대신 겹친 구간들을 하나의 연속 구간으로 합친다(2026-12-04 변경).
+            # 정보를 버리지 않고 호출 시스템에 겹친 하이라이트가 나가지 않는다. 문서 전체를 실패시키지 않는다.
             clashes = overlapping_pairs(errors)
             if not clashes:
                 break
@@ -136,9 +137,12 @@ class EaseReviewService:
                 logger.info("llm_validation_retry attempt=%d code=AI_SPAN_OVERLAP detail=%s", attempt, detail)
                 continue
             before = len(errors)
-            errors = drop_overlaps_keep_first(errors)
+            errors = merge_overlaps(errors, text)
             logger.warning(
-                "llm_span_overlap_unresolved attempts=%d dropped=%d detail=%s", attempt, before - len(errors), detail
+                "llm_span_overlap_unresolved attempts=%d merged_away=%d detail=%s",
+                attempt,
+                before - len(errors),
+                detail,
             )
 
         return EaseReviewResponse(text=text, errors=errors, overlapping_errors=overlapping_errors)
@@ -182,7 +186,7 @@ def _is_int(value: object) -> TypeGuard[int]:
 
 
 def resolve_span(text: str, det: RawDetection) -> Span:
-    """LLM 인덕스를 응답 Span 으로 확정한다(Q7, 2026-12-02).
+    """LLM 인덱스를 응답 Span 으로 확정한다(Q7, 2026-12-02).
 
     범위를 검증하고 양끝 공백·줄바꿈을 잘라낸 뒤 error_text 를 원문에서 채운다.
     범위 밖·빈 구간은 502 INVALID_AI_RESPONSE. 서버가 채운 값이므로 [표 8]의 원문 대조는 항상 참이다.
@@ -241,10 +245,19 @@ def overlapping_pairs(spans: list[Span]) -> list[tuple[Span, Span]]:
     return pairs
 
 
-def drop_overlaps_keep_first(spans: list[Span]) -> list[Span]:
-    """위치순 정렬된 목록에서 앞 구간과 겹치는 뒤 구간을 버린다(시작이 같으면 짧은 쪽이 앞)."""
-    kept: list[Span] = []
+def merge_overlaps(spans: list[Span], text: str) -> list[Span]:
+    """위치순 정렬된 목록에서 서로 겹치는 구간들을 하나의 연속 구간(합집합)으로 합친다.
+
+    맞닿음은 합치지 않는다. 연쇄로 겹치면 한 구간이 된다. 합친 구간의 error_text 는 원문에서 다시 채운다.
+    겹치는 구간들의 합집합은 구성 구간이 덮는 위치의 합과 정확히 같아 새 위치를 더하지 않으므로, 비침범 결과를 합쳐도
+    새 침범은 생기지 않는다(침범했다면 구성 구간이 이미 overlapping_errors 로 분류됐다).
+    """
+    merged: list[Span] = []
     for span in spans:
-        if not kept or span.start_idx >= kept[-1].end_idx:
-            kept.append(span)
-    return kept
+        if merged and span.start_idx < merged[-1].end_idx:
+            last = merged[-1]
+            end = max(last.end_idx, span.end_idx)
+            merged[-1] = Span(start_idx=last.start_idx, end_idx=end, error_text=text[last.start_idx : end])
+        else:
+            merged.append(span)
+    return merged
