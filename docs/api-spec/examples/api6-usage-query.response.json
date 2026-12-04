@@ -1,0 +1,88 @@
+{
+  "summary": {
+    "request_count": 4,
+    "usage": {
+      "ai_model": {
+        "tokens": 1550,
+        "cost": "3.900000"
+      },
+      "rag": {
+        "tokens": 80,
+        "cost": "0.080000"
+      },
+      "total_tokens": 1630,
+      "total_cost": "3.980000",
+      "currency": "KRW"
+    }
+  },
+  "records": [
+    {
+      "api": "accuracy/reviews",
+      "completed_at": "2026-11-02T10:00:10+09:00",
+      "usage": {
+        "ai_model": {
+          "tokens": 1440,
+          "cost": "3.600000"
+        },
+        "rag": {
+          "tokens": 60,
+          "cost": "0.060000"
+        },
+        "total_tokens": 1500,
+        "total_cost": "3.660000",
+        "currency": "KRW"
+      }
+    },
+    {
+      "api": "ease/reviews",
+      "completed_at": "2026-11-02T10:03:10+09:00",
+      "usage": {
+        "ai_model": {
+          "tokens": 110,
+          "cost": "0.300000"
+        },
+        "rag": {
+          "tokens": 0,
+          "cost": "0.000000"
+        },
+        "total_tokens": 110,
+        "total_cost": "0.300000",
+        "currency": "KRW"
+      }
+    },
+    {
+      "api": "accuracy/rag-examples",
+      "completed_at": "2026-11-02T10:05:10+09:00",
+      "usage": {
+        "ai_model": {
+          "tokens": 0,
+          "cost": "0.000000"
+        },
+        "rag": {
+          "tokens": 20,
+          "cost": "0.020000"
+        },
+        "total_tokens": 20,
+        "total_cost": "0.020000",
+        "currency": "KRW"
+      }
+    },
+    {
+      "api": "accuracy/rag-examples/query",
+      "completed_at": "2026-11-02T10:06:10+09:00",
+      "usage": {
+        "ai_model": {
+          "tokens": 0,
+          "cost": "0.000000"
+        },
+        "rag": {
+          "tokens": 0,
+          "cost": "0.000000"
+        },
+        "total_tokens": 0,
+        "total_cost": "0.000000",
+        "currency": "KRW"
+      }
+    }
+  ]
+}

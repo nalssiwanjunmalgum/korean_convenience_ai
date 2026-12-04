@@ -1,0 +1,36 @@
+# 원본 명세 문서(HWP)는 git에 올리지 않는다. 가공한 내용만 docs/ 아래에서 관리한다.
+*.hwp
+*.hwpx
+.hwp_scratch/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+
+# 환경 변수·비밀정보
+.env
+.env.*
+!.env.example
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# 로컬 키 전달용 파일 (절대 커밋 금지)
+api_keys.local.txt
+
+# 다이어그램은 로컬 전용 (git 제외, 2026-12-04)
+diagrams/
+# HWP 재추출·대조 도구는 로컬 전용 (작업 서버 불필요, git 제외, 2026-12-04)
+tools/hwp_diff.py
+tools/hwp_extract.py

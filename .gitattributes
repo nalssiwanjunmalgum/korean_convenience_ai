@@ -1,0 +1,5 @@
+# 저장소는 LF 로 저장하고 어느 OS 에서도 LF 로 체크아웃한다 (Linux 작업 서버 기준)
+* text=auto eol=lf
+*.png binary
+*.drawio text eol=lf
+*.jsonl text eol=lf
