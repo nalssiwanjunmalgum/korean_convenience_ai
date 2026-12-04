@@ -56,7 +56,7 @@
 
 | ID | 시나리오 | 기대 | 테스트 |
 |---|---|---|---|
-| L0 | 운영 기본값 60초, 재시도 0 (D3) | — | `test_production_defaults_are_60s_and_no_retry`, `test_client_passes_timeout_and_retries_to_sdk` |
+| L0 | 운영 기본값 60초, 재시도 0 (D3), 모델 ID 날짜 스냅샷 (D12) | — | `test_production_defaults_are_60s_and_no_retry`, `test_production_default_model_is_dated_snapshot`, `test_client_passes_timeout_and_retries_to_sdk` |
 | L1-1 | system/user 메시지, 모델 | 본문 일치 | `test_l1_request_body_has_system_and_user_messages` |
 | L1-2 | 기본 json_schema strict (errors[].start_idx/end_idx 정수, additionalProperties false) | — | `test_l1_json_mode_default_is_strict_schema` |
 | L1-3 | json_object / off 선택, temperature 미전송(설정 시 전송) | — | `test_l1_json_mode_object_and_off_and_temperature` |
@@ -110,7 +110,7 @@
 | Q4-3 | AI 결과끼리 겹침 (Q10-4, 2026-12-04 확정) | 형식 오류와 같이 재검토(피드백에 겹친 쌍 명시), 같은 강도 | `test_p4_overlapping_ai_results_are_retried_with_feedback`, `test_p4_overlap_feedback_uses_same_reasoning_effort` |
 | Q4-3b | 재검토 소진 후에도 겹침 | 200, 겹친 구간들을 하나의 연속 구간으로 합침(합집합, error_text 재채움, 502 아님) | `test_p4_unresolved_overlap_is_merged_instead_of_502`, `test_p4_unresolved_overlap_chain_is_merged_into_one_span`, `test_p4_unresolved_overlap_merges_each_group_separately`, `test_p4_unresolved_overlap_nested_and_touching_mix` |
 | Q4-3c | 맞닿음, 동일 좌표 중복, 다듬기 후 비겹침 | 재검토 없이 200 | `test_p4_touching_ai_results_are_not_overlap`, `test_p4_identical_duplicates_are_collapsed_without_retry`, `test_p4_overlap_check_runs_after_edge_trimming` |
-| Q4-3d | 침범 결과가 정상 결과를 포함 / 소진 후 삭제 시 침범 배열 유지 | D14 분리만, 재검토, 삭제 없음 | `test_p4_overlap_with_invading_result_is_not_retried`, `test_p4_unresolved_overlap_merge_keeps_overlapping_errors_intact` |
+| Q4-3d | 침범 결과가 정상 결과를 포함 / 소진 후 합칠 때 침범 배열 유지 | D14 분리만, 재검토 없음, 합치기 대상 아님 | `test_p4_overlap_with_invading_result_is_not_retried`, `test_p4_unresolved_overlap_merge_keeps_overlapping_errors_intact` |
 | Q4-3e | 형식 오류와 겹침이 재검토 횟수 공유 / 시작 같은 겹침(긴 구간으로 합침) / 피드백 쌍 상한 10 | 200 | `test_p4_format_error_and_overlap_share_retry_budget`, `test_p4_same_start_overlap_merges_to_longer_span`, `test_p4_overlap_feedback_lists_at_most_ten_pairs` |
 | Q4-4 | 응답 text 동일 | — | `test_p4_response_text_is_byte_identical`, `test_protected_spans_optional_and_text_preserved` |
 | Q4-6 | 최상위text/errors/overlapping_errors, 비침범항목3필드, 문구일치 | — | `test_p4_error_items_have_exactly_three_fields` |

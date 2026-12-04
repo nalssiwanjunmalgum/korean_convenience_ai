@@ -31,6 +31,8 @@ api_keys.local.txt
 
 # 다이어그램은 로컬 전용 (git 제외, 2026-12-04)
 diagrams/
+# 테스트 사례 목록은 로컬 전용 (git 제외, 2026-12-04)
+tests/CASES.md
 # HWP 재추출·대조 도구는 로컬 전용 (작업 서버 불필요, git 제외, 2026-12-04)
 tools/hwp_diff.py
 tools/hwp_extract.py

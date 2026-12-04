@@ -71,6 +71,14 @@ def test_production_defaults_are_60s_and_no_retry() -> None:
     assert s.llm_max_retries == 0
 
 
+def test_production_default_model_is_dated_snapshot() -> None:
+    """D12: 별칭(solar-mini-4-5)이 아니라 날짜 스냅샷을 기본값으로 둔다. 기본값이 바뀌면 deviations.md D12 도 고친다."""
+    s = Settings(_env_file=None)
+    assert s.llm_base_url == "https://api.upstage.ai/v1"
+    assert s.llm_model == "solar-mini-4-5-261203"
+    assert s.llm_model != "solar-mini-4-5" and s.llm_model[-6:].isdigit()
+
+
 def test_client_passes_timeout_and_retries_to_sdk() -> None:
     client, _ = make_client(ok("{}"), llm_timeout_seconds=12.5, llm_max_retries=0)
     assert client._client.max_retries == 0  # noqa: SLF001
