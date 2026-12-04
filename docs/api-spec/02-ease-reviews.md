@@ -42,16 +42,16 @@ protected_spans에는 보호 구간의 위치와 원문 문구만 전달합니�
 | JSON key | 의미와 값 설명 |
 |---|---|
 | `text` | 검토 시점의 공문 전체 문자열입니다. 길이는 문서마다 다르며 공백과 줄바꿈을 유지합니다. 괄호로 묶인 구간을 포함할 수 있습니다. |
-| `protected_spans` | 사람이 이미 수정을 마쳐 AI가 다시 검토·수정하지 않아야 하는 구간 배열입니다. 작업 이력이 아닌 현재 본문 기준 목록이며, 없으면 생략하거나 `[]`로 전달합니다. |
-| `reasoning_effort` | 선택 항목. `low`, `medium`, `high` 중 하나이며 생략하면 `medium`입니다. 서버가 LLM 요청의 동일 이름 매개변수로 전달합니다. null·허용하지 않은 값은400이며 LLM을 호출하지 않습니다. |
-| `protected_spans[].start_idx` / `end_idx` | 현재 text의 Unicode 코드 포인트 위치입니다. 각 보호 구간의 필수값이며, 0부터 세고 시작은 포함·끝은 제외합니다. |
+| `protected_spans` | 사람이 이미 수정을 마쳐 AI가 다시 검토, 수정하지 않아야 하는 구간 배열입니다. 작업 이력이 아닌 현재 본문 기준 목록이며, 없으면 생략하거나 `[]`로 전달합니다. |
+| `reasoning_effort` | 선택 항목. `low`, `medium`, `high` 중 하나이며 생략하면 `medium`입니다. 서버가 LLM 요청의 동일 이름 매개변수로 전달합니다. null, 허용하지 않은 값은400이며 LLM을 호출하지 않습니다. |
+| `protected_spans[].start_idx` / `end_idx` | 현재 text의 Unicode 코드 포인트 위치입니다. 각 보호 구간의 필수값이며, 0부터 세고 시작은 포함, 끝은 제외합니다. |
 | `protected_spans[].error_text` | text[start_idx:end_idx]에 해당하는 원문 문구이며 필수입니다. 원문과 다르면 HTTP 400 ERROR_TEXT_MISMATCH를 반환합니다. |
 
 ## 3.2 출력값
 
 보호 구간 1개와 괄호 구간을 제외하고 탐지 결과 1개를 반환하는 예시입니다. 용이성 검토는 RAG를 사용하지 않으므로 참조 사례를 반환하지 않습니다.
 
-> 참고: 원본 설명은 "보호 구간 1개"라고 적었지만 예시 입력에는 보호 구간이 4개(전담반·QR·節次·SNS) 있다. 어느 쪽이든 결과는 `리플릿` 1건이다.
+> 참고: 원본 설명은 "보호 구간 1개"라고 적었지만 예시 입력에는 보호 구간이 4개(전담반, QR, 節次, SNS) 있다. 어느 쪽이든 결과는 `리플릿` 1건이다.
 
 ### 출력 JSON
 
@@ -72,16 +72,16 @@ protected_spans에는 보호 구간의 위치와 원문 문구만 전달합니�
 | JSON key | 의미와 값 설명 |
 |---|---|
 | `text` | 입력 text를 공백과 줄바꿈까지 그대로 반환합니다. |
-| `errors` | 보호 구간·괄호 구간과 겹치지 않는 탐지 결과 배열입니다. 결과가 없으면 `[]`입니다. |
-| `errors[].start_idx` / `end_idx` | 응답 text 기준 탐지 구간입니다. 0부터 세고 시작은 포함·끝은 제외합니다. |
+| `errors` | 보호 구간, 괄호 구간과 겹치지 않는 탐지 결과 배열입니다. 결과가 없으면 `[]`입니다. |
+| `errors[].start_idx` / `end_idx` | 응답 text 기준 탐지 구간입니다. 0부터 세고 시작은 포함, 끝은 제외합니다. |
 | `errors[].error_text` | 서버가 좌표 양끝 공백을 제거한 뒤 text[start_idx:end_idx]에서 채운 문구입니다. |
 | `overlapping_errors` | 괄호 또는 사용자 보호 구간을 침범한 AI 탐지 결과입니다. 없으면 `[]`이며, 침범만으로 요청을 실패시키지 않습니다. |
-| `overlapping_errors[].start_idx` / `end_idx` / `error_text` | 비침범 결과와 동일한 좌표·문구 규칙을 사용합니다. 침범한 구간 전체를 보존하며 잘라내지 않습니다. |
+| `overlapping_errors[].start_idx` / `end_idx` / `error_text` | 비침범 결과와 동일한 좌표, 문구 규칙을 사용합니다. 침범한 구간 전체를 보존하며 잘라내지 않습니다. |
 | `overlapping_errors[].overlap_types` | `parenthesis`(괄호), `protected_span`(사용자 보호) 중 해당하는 종류의 배열입니다. 둘 다 침범하면 둘 다 표시합니다. |
 
-이 API는 AI가 이해하기 어렵다고 판단한 외국어·외래어 등의 표현만 탐지합니다.
+이 API는 AI가 이해하기 어렵다고 판단한 외국어, 외래어 등의 표현만 탐지합니다.
 
-2026-12-03 사용자 변경: 반환 전에 각 결과가 괄호·사용자 보호 구간과 겹치는지 검사하고, 비침범 결과는 `errors`, 침범 결과는 `overlapping_errors`에 나누어 HTTP200으로 반환합니다. 전부 침범한 경우에도 `errors: []`와 침범 배열을 반환합니다. 각 배열은 동일 좌표 중복 제거 후 위치순으로 정렬합니다. 서로 일부 겹치는 서로 다른 AI 좌표는 합치지 않습니다.
+2026-12-03 사용자 변경: 반환 전에 각 결과가 괄호, 사용자 보호 구간과 겹치는지 검사하고, 비침범 결과는 `errors`, 침범 결과는 `overlapping_errors`에 나누어 HTTP200으로 반환합니다. 전부 침범한 경우에도 `errors: []`와 침범 배열을 반환합니다. 각 배열은 동일 좌표 중복 제거 후 위치순으로 정렬합니다. 서로 일부 겹치는 서로 다른 AI 좌표는 합치지 않습니다.
 
 침범이 섞인 응답 예시는 [별도 JSON](examples/api2-ease-reviews.overlap.response.json)을 참고합니다. 이 예시에서 입력의 사용자 보호 구간은 `[0,3)`의 `전담반`입니다.
 
@@ -97,16 +97,16 @@ code는 HTTP 상태 코드와 같은 정수이며, 오류 응답은 code와 mess
 
 | 오류 발생 상황 | code (HTTP) | 오류 구분 | message |
 |---|---|---|---|
-| JSON·필수값·유형 오류 | 400 | `INVALID_REQUEST` | 입력 텍스트와 보호 구간의 필수값·유형을 확인해 주세요. |
+| JSON, 필수값, 유형 오류 | 400 | `INVALID_REQUEST` | 입력 텍스트와 보호 구간의 필수값·유형을 확인해 주세요. |
 | 보호 구간 범위 오류 | 400 | `INVALID_ERROR_RANGE` | 보호 구간의 시작·끝 위치를 확인해 주세요. |
 | 보호 구간 원문 불일치 | 400 | `ERROR_TEXT_MISMATCH` | 보호 구간의 error_text가 원문과 일치하지 않습니다. |
 | 입력 크기 제한 초과 | 413 | `INPUT_LIMIT_EXCEEDED` | 입력 텍스트가 허용 길이를 초과했습니다. |
-| API 키 누락·만료·불일치 | 401 | `UNAUTHORIZED` | API 인증 정보가 없거나 유효하지 않습니다. |
+| API 키 누락, 만료, 불일치 | 401 | `UNAUTHORIZED` | API 인증 정보가 없거나 유효하지 않습니다. |
 | 해당 API 호출 권한 없음 | 403 | `FORBIDDEN` | 해당 API를 호출할 권한이 없습니다. |
 | 외부 AI 서비스 호출 실패 | 503 | `EXTERNAL_SERVICE_ERROR` | 외부 AI 서비스를 이용하지 못했습니다. |
-| AI 응답 형식·구간 오류 | 502 | `INVALID_AI_RESPONSE` | AI 응답이 검토 결과 규격을 충족하지 않습니다. |
+| AI 응답 형식, 구간 오류 | 502 | `INVALID_AI_RESPONSE` | AI 응답이 검토 결과 규격을 충족하지 않습니다. |
 | 응답 오류 구간 원문 불일치 | 502 | `RESPONSE_TEXT_MISMATCH` | AI 응답의 error_text가 원문과 일치하지 않습니다. |
-| 외부 응답·내부 처리 시간 초과 | 504 | `PROCESSING_TIMEOUT` | AI 검토 처리 시간이 초과되었습니다. |
+| 외부 응답, 내부 처리 시간 초과 | 504 | `PROCESSING_TIMEOUT` | AI 검토 처리 시간이 초과되었습니다. |
 | 예상하지 못한 내부 처리 오류 | 500 | `INTERNAL_ERROR` | 서버 내부 오류로 요청을 처리하지 못했습니다. |
 
 ### 오류 반환 JSON 예시
@@ -123,12 +123,12 @@ code는 HTTP 상태 코드와 같은 정수이며, 오류 응답은 code와 mess
 
 ## 구현 체크리스트 (원본 서술에서 도출)
 
-1. 요청 파싱·필수값·타입 검증 → 400 `INVALID_REQUEST`
+1. 요청 파싱, 필수값, 타입 검증 → 400 `INVALID_REQUEST`
 2. 보호 구간 범위 검증 → 400 `INVALID_ERROR_RANGE`; `error_text` 대조 → 400 `ERROR_TEXT_MISMATCH` (AI 미호출)
 3. 입력 길이 한도 → 413 `INPUT_LIMIT_EXCEEDED`
-4. 괄호 구간 계산: 반각·전각 소괄호 포함, 중첩은 가장 바깥 쌍, 짝 불일치는400
+4. 괄호 구간 계산: 반각, 전각 소괄호 포함, 중첩은 가장 바깥 쌍, 짝 불일치는400
 5. 외부 AI 호출 (실패 503, 시간 초과 504). RAG는 사용하지 않음
-6. AI 응답 검증: 잘못된 JSON·좌표는502 `INVALID_AI_RESPONSE`; 보호·괄호 침범은 오류 대신 별도 배열로 분류
+6. AI 응답 검증: 잘못된 JSON, 좌표는502 `INVALID_AI_RESPONSE`; 보호, 괄호 침범은 오류 대신 별도 배열로 분류
 7. 응답은 `text`(입력 그대로), 비침범 `errors[]`, 침범 `overlapping_errors[]`. 후자에는 `overlap_types`도 포함
 
 

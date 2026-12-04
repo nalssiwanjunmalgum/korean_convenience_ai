@@ -1,4 +1,4 @@
-# eval500 · Solar Mini 4.5 · reasoning_effort=low 결과 (2026-12-04)
+# eval500, Solar Mini 4.5, reasoning_effort=low 결과 (2026-12-04)
 
 운영 서비스 계층(`EaseReviewService`)을 그대로 호출해 500건을 1회 실행. 채점은 작업자 `report.py` 와 같은 containment 방식.
 조건: `solar-mini-4-5-261203`, 작업자 V0 프롬프트 73줄, offset_guide 청크 형식, json_schema strict, temperature 0, max_tokens 32768,
@@ -14,7 +14,7 @@
 
 추가 지표: exact F1 18.42%, 문서 정답률 46.40%(232/500). 시도 수 분포 {1: 500} → 재시도 0회, 최종 실패 0건, finish_reason 전부 `stop`.
 
-해석: 모델·프롬프트·호출 조건을 작업자와 맞춘 결과 수치가 ±1%p 안에서 재현됐다. 차이는 LLM 비결정성 범위로 보인다.
+해석: 모델, 프롬프트, 호출 조건을 작업자와 맞춘 결과 수치가 ±1%p 안에서 재현됐다. 차이는 LLM 비결정성 범위로 보인다.
 속도가 빠른 것은 동시 4 호출의 문서 단위 측정이며, 작업자는 동시 9에 재시도 대기 시간을 포함했다.
 
 ## 토큰과 비용
@@ -48,5 +48,5 @@
 
 ## 남은 것
 
-- medium / high 실행 (같은 러너, `--efforts medium,high`). 캐시·추론 토큰 분리 기록 적용됨.
-- Q12·Q13 판단 자료로 `results_low.jsonl` 의 원시 응답 활용 가능.
+- medium / high 실행 (같은 러너, `--efforts medium,high`). 캐시, 추론 토큰 분리 기록 적용됨.
+- Q12, Q13 판단 자료로 `results_low.jsonl` 의 원시 응답 활용 가능.
