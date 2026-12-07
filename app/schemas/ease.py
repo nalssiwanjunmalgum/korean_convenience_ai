@@ -4,20 +4,18 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.llm.base import ReasoningEffort
 from app.schemas.common import Span
 
 
 class EaseReviewRequest(BaseModel):
+    """[표 7] 원형. 추론 강도 요청 필드(D15)는 2026-12-07 D21 로 제거했고 서버 설정 LLM_REASONING_EFFORT 로 정한다."""
+
     model_config = ConfigDict(strict=True)
 
     text: str = Field(description="검토 시점의 공문 전체 문자열. 공백·줄바꿈 유지, 괄호 구간 포함 가능")
     protected_spans: list[Span] = Field(
         default_factory=list,
         description="사람이 이미 수정을 마쳐 AI가 다시 검토하지 않아야 하는 구간. 없으면 생략 또는 []",
-    )
-    reasoning_effort: ReasoningEffort = Field(
-        default="medium", description="추론 강도: low / medium / high. 생략하면 medium"
     )
 
 

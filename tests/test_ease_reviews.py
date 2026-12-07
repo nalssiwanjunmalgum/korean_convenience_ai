@@ -86,7 +86,8 @@ def test_no_errors_returns_empty_list(client: TestClient) -> None:
     assert resp.json() == {"text": "쉬운 문장입니다.", "errors": []}  # [표 8] 원형, 침범 배열 없음(D19)
 
 
-def test_reasoning_effort_defaults_to_medium(client: TestClient, fake_llm: FakeLLM) -> None:
+def test_reasoning_effort_comes_from_settings_default_medium(client: TestClient, fake_llm: FakeLLM) -> None:
+    """D21(2026-12-07): 추론 강도는 요청 필드가 아니라 서버 설정. 기본값 medium 을 LLM 에 명시적으로 보낸다."""
     resp = client.post(URL, json={"text": "쉬운 문장입니다."}, headers=HEADERS)
     assert resp.status_code == 200
     assert fake_llm.reasoning_efforts == ["medium"]
@@ -94,18 +95,27 @@ def test_reasoning_effort_defaults_to_medium(client: TestClient, fake_llm: FakeL
 
 
 @pytest.mark.parametrize("effort", ["low", "medium", "high"])
-def test_request_reasoning_effort_reaches_llm(client: TestClient, fake_llm: FakeLLM, effort: str) -> None:
-    resp = client.post(URL, json={"text": "쉬운 문장입니다.", "reasoning_effort": effort}, headers=HEADERS)
+def test_reasoning_effort_setting_reaches_llm(fake_llm: FakeLLM, effort: str) -> None:
+    from app.config import get_settings
+    from app.dependencies import get_llm_client
+    from app.main import create_app
+
+    custom = Settings(_env_file=None, api_keys="test-key", llm_api_key="dummy", llm_reasoning_effort=effort)
+    app = create_app()
+    app.dependency_overrides[get_settings] = lambda: custom
+    app.dependency_overrides[get_llm_client] = lambda: fake_llm
+    with TestClient(app, raise_server_exceptions=False) as c:
+        resp = c.post(URL, json={"text": "쉬운 문장입니다."}, headers=HEADERS)
     assert resp.status_code == 200
     assert fake_llm.reasoning_efforts == [effort]
-    assert len(fake_llm.calls) == 1
 
 
-@pytest.mark.parametrize("effort", [None, "none", "MEDIUM", "invalid", 1, True])
-def test_invalid_reasoning_effort_rejected_before_llm(client: TestClient, fake_llm: FakeLLM, effort: Any) -> None:
+@pytest.mark.parametrize("effort", ["high", None, "invalid", 1])
+def test_request_reasoning_effort_field_is_ignored(client: TestClient, fake_llm: FakeLLM, effort: Any) -> None:
+    """D21 로 제거된 요청 필드는 D11(모르는 필드 무시)에 따라 값이 무엇이든 무시되고 설정값(medium)이 쓰인다."""
     resp = client.post(URL, json={"text": "쉬운 문장입니다.", "reasoning_effort": effort}, headers=HEADERS)
-    _assert_error(resp, 400, "INVALID_REQUEST", "입력 텍스트와 보호 구간의 필수값·유형을 확인해 주세요.")
-    assert fake_llm.calls == []
+    assert resp.status_code == 200
+    assert fake_llm.reasoning_efforts == ["medium"]
 
 
 def test_invalid_spans_error_example_round_trip(client: TestClient, fake_llm: FakeLLM) -> None:

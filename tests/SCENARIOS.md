@@ -126,13 +126,13 @@
 | Q6 | 예상 못 한 예외 | 500 INTERNAL_ERROR | `test_unexpected_error_is_500` |
 
 
-## 추론 강도 추가 (2026-12-04)
+## 추론 강도 (2026-12-04 D15 요청 필드 → 2026-12-07 D21 서버 설정)
 
 | 시나리오 | 기대 | 테스트 |
 |---|---|---|
-| API 필드 생략 | medium을LLM에전달 | test_reasoning_effort_defaults_to_medium |
-| low/medium/high 지정 | 요청별값전달 | test_request_reasoning_effort_reaches_llm |
-| null, 잘못된값 | 400, 미호출 | test_invalid_reasoning_effort_rejected_before_llm |
+| 설정 기본값 | medium 을 LLM 에 명시적으로 전달, 사용자 메시지에는 없음 | test_reasoning_effort_comes_from_settings_default_medium |
+| 설정 low/medium/high | 설정값 전달 | test_reasoning_effort_setting_reaches_llm |
+| 요청에 reasoning_effort 가 와도 | 모르는 필드로 무시(D11), 설정값 사용, 400 아님 | test_request_reasoning_effort_field_is_ignored |
 | SDK 실제 wire 기본, 지정 | 최상위reasoning_effort필드 | test_l1_request_body_has_system_and_user_messages, test_l1_explicit_reasoning_effort_is_sent |
-| 평가도구 기본, high | 전달, 원시기록 | test_eval_records_errors_and_raw_with_default_effort, test_eval_explicit_high_effort_is_forwarded |
+| 평가도구 기본, high (`--reasoning-effort` 가 설정값을 바꿈) | 전달, 원시기록 | test_eval_records_errors_and_raw_with_default_effort, test_eval_explicit_high_effort_is_forwarded |
 | 평가도구 침범 502 | API ERROR 행, 정답 전부 miss (D19) | test_eval_counts_invasion_502_as_api_error_and_miss |

@@ -83,7 +83,7 @@ class EaseReviewService:
             user_prompt = build_user_prompt(text, protected_spans, self._settings.ease_offset_guide, feedback)
             try:
                 result = await self._llm.complete_json(
-                    system_prompt, user_prompt, reasoning_effort=request.reasoning_effort
+                    system_prompt, user_prompt, reasoning_effort=self._settings.llm_reasoning_effort
                 )
             except LLMTimeoutError as exc:
                 raise ApiError(ErrorCode.PROCESSING_TIMEOUT, detail=str(exc)) from exc

@@ -8,6 +8,8 @@ from typing import Literal
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.llm.base import ReasoningEffort
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
@@ -25,6 +27,9 @@ class Settings(BaseSettings):
     # 2026-12-04 작업자 조건에 맞춤: temperature 0, max_tokens 32768. None 이면 전송하지 않는다.
     llm_temperature: float | None = 0.0
     llm_max_tokens: int | None = 32768
+    # LLM 추론 강도(low/medium/high). 요청 필드였던 D15 를 2026-12-07 D21 로 제거하고 서버 설정으로 고정한다.
+    # 재시도에도 같은 값을 쓴다.
+    llm_reasoning_effort: ReasoningEffort = "medium"
     # AI 출력 검증 실패(형식·좌표 오류, 보호·괄호 구간 침범, AI 결과 간 겹침) 시 validation_feedback 을 넣어
     # 다시 호출하는 최대 시도 수 (2026-12-04 확정, 침범 포함은 2026-12-07 D19). 전송 실패(503/504)는 재시도하지 않는다.
     # 최악 처리 시간 = 시도 수 × LLM_TIMEOUT_SECONDS.

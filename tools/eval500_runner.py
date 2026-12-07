@@ -1,7 +1,7 @@
 """500건 패널 평가 러너 — 운영 서비스 계층(EaseReviewService)을 그대로 호출하고 작업자 report.py 와 같은 containment 채점.
 
-서버 동작(전처리·검증 실패 재시도·후처리)이 그대로 적용되며, 이 러너는 요청 필드 reasoning_effort 를
-강도별로 바꿔 돌리고 채점만 한다. 보호·괄호 구간 침범은 재검토 후에도 남으면 502 로 실패하므로(D19, 2026-12-07)
+서버 동작(전처리·검증 실패 재시도·후처리)이 그대로 적용되며, 이 러너는 설정의 추론 강도를
+강도별로 바꿔 돌리고 채점만 한다(2026-12-07 D21 이후 추론 강도는 요청 필드가 아니라 설정 LLM_REASONING_EFFORT 다). 보호·괄호 구간 침범은 재검토 후에도 남으면 502 로 실패하므로(D19, 2026-12-07)
 해당 문서는 아래 "최종 실패" 로 집계된다(이전 D14 시기에는 침범 결과를 오탐 예측으로 셌다).
   - 채점: 예측이 정답 구간을 완전히 포함하면 일대일 적중(containment). TP/FP/FN·정밀도·재현율·F1·문서 정답률 + exact F1.
   - 최종 실패(502·503·504) 문서는 정답 전부 미탐, 예측 0.
@@ -174,15 +174,14 @@ class DocResult:
 
 
 async def run_doc(settings: Settings, case: Case, effort: ReasoningEffort) -> DocResult:
+    settings = settings.model_copy(update={"llm_reasoning_effort": effort})
     rec = Recorder(OpenAICompatibleClient(settings))
     service = EaseReviewService(rec, settings)
     t0 = time.perf_counter()
     pred: list[Range] | None
     err: str | None = None
     try:
-        resp = await service.review(
-            EaseReviewRequest(text=case.text, protected_spans=case.protected_spans, reasoning_effort=effort)
-        )
+        resp = await service.review(EaseReviewRequest(text=case.text, protected_spans=case.protected_spans))
         pred = [(e.start_idx, e.end_idx) for e in resp.errors]
     except ApiError as exc:
         pred, err = None, f"{exc.code.value}: {exc.detail}"

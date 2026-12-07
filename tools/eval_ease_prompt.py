@@ -135,6 +135,7 @@ async def run(
     save_raw: Path | None = None,
     reasoning_effort: ReasoningEffort = "medium",
 ) -> int:
+    settings = settings.model_copy(update={"llm_reasoning_effort": reasoning_effort})  # D21: 요청 필드 아님
     client = RecordingClient(OpenAICompatibleClient(settings))
     service = EaseReviewService(client, settings)
     total_hit = total_miss = total_extra = 0
@@ -145,11 +146,7 @@ async def run(
         for attempt in range(1, repeat + 1):
             client.last_raw = None
             try:
-                resp = await service.review(
-                    EaseReviewRequest(
-                        text=case.text, protected_spans=case.protected_spans, reasoning_effort=reasoning_effort
-                    )
-                )
+                resp = await service.review(EaseReviewRequest(text=case.text, protected_spans=case.protected_spans))
             except ApiError as exc:
                 print(f"  [{attempt}] API ERROR {exc.code}: {exc.detail}")
                 total_miss += len(case.expected)

@@ -45,7 +45,6 @@ protected_spans에는 보호 구간의 위치와 원문 문구만 전달합니�
 |---|---|
 | `text` | 검토 시점의 공문 전체 문자열입니다. 길이는 문서마다 다르며 공백과 줄바꿈을 유지합니다. 괄호로 묶인 구간을 포함할 수 있습니다. |
 | `protected_spans` | 사람이 이미 수정을 마쳐 AI가 다시 검토, 수정하지 않아야 하는 구간 배열입니다. 작업 이력이 아닌 현재 본문 기준 목록이며, 없으면 생략하거나 `[]`로 전달합니다. |
-| `reasoning_effort` | 선택 항목. `low`, `medium`, `high` 중 하나이며 생략하면 `medium`입니다. 서버가 LLM 요청의 동일 이름 매개변수로 전달합니다. null, 허용하지 않은 값은400이며 LLM을 호출하지 않습니다. |
 | `protected_spans[].start_idx` / `end_idx` | 현재 text의 Unicode 코드 포인트 위치입니다. 각 보호 구간의 필수값이며, 0부터 세고 시작은 포함, 끝은 제외합니다. |
 | `protected_spans[].error_text` | text[start_idx:end_idx]에 해당하는 원문 문구이며 필수입니다. 원문과 다르면 HTTP 400 ERROR_TEXT_MISMATCH를 반환합니다. |
 
@@ -152,10 +151,6 @@ code는 HTTP 상태 코드와 같은 정수이며, 오류 응답은 code와 mess
 7. 응답은 `text`(입력 그대로), `errors[]`
 
 
-### 추론 강도 예시 (2026-12-04)
+### 추론 강도 (2026-12-04 D15 → 2026-12-07 D21)
 
-```json
-{"text":"리플릿을 배포합니다.","protected_spans":[],"reasoning_effort":"high"}
-```
-
-reasoning_effort를 생략하면 medium을 명시적으로 LLM에 전달합니다. 이 값은 text나 사용자 메시지에 섞지 않고 LLM Chat Completions 요청 최상위 필드로 전달합니다. 응답의 text/errors 구조는 같습니다. 기존 추론 강도 미지정 호출과 기본동작이 달라집니다.
+2026-12-04 에 요청 선택 필드 `reasoning_effort`(low / medium / high, 생략 = medium)를 추가했으나(D15), 2026-12-07 에 요청 구조를 [표 7] 원형으로 되돌리고 필드를 제거했다(D21). 추론 강도는 서버 설정 `LLM_REASONING_EFFORT`(기본 medium)로 정하며 재검토 호출에도 같은 값을 쓴다. 요청에 `reasoning_effort`가 들어 있어도 모르는 필드로 무시한다(D11). 이 값은 사용자 메시지에 섞지 않고 LLM Chat Completions 요청 최상위 필드로 전달한다. HWP 는 D15 를 반영한 적이 없으므로 수정 불필요.

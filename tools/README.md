@@ -11,4 +11,4 @@
 
 2026-12-07 D19: 보호·괄호 침범은 재검토 후에도 남으면 502 이므로 평가 도구에서는 API ERROR 행(정답 전부 miss, eval500 은 "최종 실패" 문서)으로 집계된다. 2026-12-03~12-06 결과(D14, 침범 결과를 오탐 예측으로 셈)와 수치를 비교할 때 이 차이를 감안한다. `expected` 문구 기반 간이 평가이므로 gold 좌표 형식의 eval500 평가는 `eval500_runner.py` 를 사용한다.
 
-추론 강도는 `--reasoning-effort low|medium|high`로 지정하며 기본medium입니다. 원시로그에도전달값을기록합니다.
+추론 강도는 `--reasoning-effort low|medium|high`(eval500 러너는 `--efforts`)로 지정하며 기본 medium 이다. 2026-12-07 D21 이후 요청 필드가 아니라 서버 설정 `LLM_REASONING_EFFORT` 를 바꿔 전달한다. 원시 로그에도 전달값을 기록한다.
