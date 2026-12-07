@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Literal
-
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.llm.base import ReasoningEffort
@@ -23,20 +21,8 @@ class EaseReviewRequest(BaseModel):
     )
 
 
-OverlapType = Literal["parenthesis", "protected_span"]
-
-
-class OverlappingSpan(Span):
-    overlap_types: list[OverlapType] = Field(
-        min_length=1,
-        description="침범한 보호 종류. parenthesis=괄호, protected_span=사용자 보호 구간. 둘 다 해당하면 모두 표시",
-    )
-
-
 class EaseReviewResponse(BaseModel):
+    """[표 8] 원형. 보호 구간·괄호 구간을 침범한 결과는 502 로 실패시키므로(D19, 2026-12-07) 응답에 침범 배열이 없다."""
+
     text: str = Field(description="입력 text 를 그대로 반환")
     errors: list[Span] = Field(description="보호 구간·괄호 구간과 겹치지 않는 탐지 결과. 없으면 []")
-    overlapping_errors: list[OverlappingSpan] = Field(
-        default_factory=list,
-        description="보호 구간 또는 괄호 구간을 침범한 탐지 결과. 침범해도 요청은 실패시키지 않으며, 없으면 []",
-    )

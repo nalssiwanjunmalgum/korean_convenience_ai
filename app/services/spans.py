@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.errors import ApiError, ErrorCode
+from app.errors import ApiError, ErrorCode, ErrorDetail
 from app.schemas.common import Span
 
 Range = tuple[int, int]
@@ -13,33 +13,60 @@ def overlaps(a: Range, b: Range) -> bool:
     return a[0] < b[1] and b[0] < a[1]
 
 
-def validate_input_spans(text: str, spans: list[Span]) -> None:
-    """보호 구간 검증. 범위 오류 → 400 INVALID_ERROR_RANGE, 원문 불일치 → 400 ERROR_TEXT_MISMATCH."""
-    n = len(text)
-    for s in spans:
-        if not (0 <= s.start_idx < s.end_idx <= n):
-            raise ApiError(
-                ErrorCode.INVALID_ERROR_RANGE,
-                detail=f"span [{s.start_idx}:{s.end_idx}] out of range for len={n}",
-            )
-        if text[s.start_idx : s.end_idx] != s.error_text:
-            raise ApiError(
-                ErrorCode.ERROR_TEXT_MISMATCH,
-                detail=f"span [{s.start_idx}:{s.end_idx}] text={text[s.start_idx : s.end_idx]!r}"
-                f" error_text={s.error_text!r}",
-            )
+def validate_protected_spans(text: str, spans: list[Span]) -> None:
+    """호출 시스템이 보낸 보호 구간을 끝까지 검사하고 잘못된 항목을 모두 모아 400 으로 거부한다(D20, 2026-12-07).
 
+    항목별 검사: 범위 오류(INVALID_ERROR_RANGE) → 원문 불일치(ERROR_TEXT_MISMATCH, 범위 오류 항목은 건너뜀)
+    → 범위·문구가 맞는 항목끼리 겹침·중복(INVALID_ERROR_RANGE, Q9). 맞닿음(end == 다음 start)은 겹침이 아니다.
+    서버가 병합하는 괄호 구간은 검사 대상이 아니다.
 
-def validate_no_span_overlap(spans: list[Span]) -> None:
-    """호출 시스템이 보낸 보호 구간끼리 겹치거나 중복이면 400 INVALID_ERROR_RANGE (Q9, 2026-12-02).
-
-    서버가 병합한 괄호 구간은 대상이 아니다. 반개구간이라 끝과 시작이 맞닿는 것은 겹침이 아니다.
+    응답 `details` 에는 항목마다 index(배열 위치), start_idx, end_idx, error_text, error(오류 구분), reason 을 넣고
+    겹침·중복은 두 항목 모두 기록하면서 with_index 로 상대 항목을 가리킨다. 최상위 오류 구분은 index 가 가장
+    앞선 항목의 것이다.
     """
-    ordered = sorted(((s.start_idx, s.end_idx) for s in spans), key=lambda r: (r[0], r[1]))
-    for prev, cur in zip(ordered, ordered[1:], strict=False):
-        if cur[0] < prev[1]:
-            kind = "duplicate" if cur == prev else "overlapping"
-            raise ApiError(ErrorCode.INVALID_ERROR_RANGE, detail=f"{kind} protected spans {prev} and {cur}")
+    n = len(text)
+    details: list[ErrorDetail] = []
+    valid: list[tuple[int, Span]] = []
+    for i, s in enumerate(spans):
+        if not (0 <= s.start_idx < s.end_idx <= n):
+            details.append(_detail(i, s, ErrorCode.INVALID_ERROR_RANGE, "out_of_range"))
+        elif text[s.start_idx : s.end_idx] != s.error_text:
+            details.append(_detail(i, s, ErrorCode.ERROR_TEXT_MISMATCH, "text_mismatch"))
+        else:
+            valid.append((i, s))
+
+    ordered = sorted(valid, key=lambda item: (item[1].start_idx, item[1].end_idx, item[0]))
+    for k, (i, a) in enumerate(ordered):
+        for j, b in ordered[k + 1 :]:
+            if b.start_idx >= a.end_idx:
+                break
+            reason = "duplicate" if (a.start_idx, a.end_idx) == (b.start_idx, b.end_idx) else "overlapping"
+            details.append(_detail(i, a, ErrorCode.INVALID_ERROR_RANGE, reason, with_index=j))
+            details.append(_detail(j, b, ErrorCode.INVALID_ERROR_RANGE, reason, with_index=i))
+
+    if not details:
+        return
+    details.sort(key=lambda d: (d["index"], d.get("with_index", -1)))
+    summary = "; ".join(
+        f"#{d['index']} {d['reason']} [{d['start_idx']}:{d['end_idx']}]"
+        + (f" with #{d['with_index']}" if "with_index" in d else "")
+        for d in details
+    )
+    raise ApiError(ErrorCode(details[0]["error"]), detail=f"len={n} {summary}", details=details)
+
+
+def _detail(index: int, s: Span, code: ErrorCode, reason: str, with_index: int | None = None) -> ErrorDetail:
+    d: ErrorDetail = {
+        "index": index,
+        "start_idx": s.start_idx,
+        "end_idx": s.end_idx,
+        "error_text": s.error_text,
+        "error": code.value,
+        "reason": reason,
+    }
+    if with_index is not None:
+        d["with_index"] = with_index
+    return d
 
 
 _PAREN_PAIRS: tuple[tuple[str, str], ...] = (("(", ")"), ("（", "）"))

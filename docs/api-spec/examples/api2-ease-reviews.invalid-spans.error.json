@@ -1,0 +1,41 @@
+{
+  "code": 400,
+  "error": "ERROR_TEXT_MISMATCH",
+  "message": "보호 구간의 error_text가 원문과 일치하지 않습니다.",
+  "details": [
+    {
+      "index": 1,
+      "start_idx": 184,
+      "end_idx": 186,
+      "error_text": "qr",
+      "error": "ERROR_TEXT_MISMATCH",
+      "reason": "text_mismatch"
+    },
+    {
+      "index": 2,
+      "start_idx": 295,
+      "end_idx": 297,
+      "error_text": "節次",
+      "error": "INVALID_ERROR_RANGE",
+      "reason": "overlapping",
+      "with_index": 3
+    },
+    {
+      "index": 3,
+      "start_idx": 296,
+      "end_idx": 298,
+      "error_text": "次는",
+      "error": "INVALID_ERROR_RANGE",
+      "reason": "overlapping",
+      "with_index": 2
+    },
+    {
+      "index": 4,
+      "start_idx": 306,
+      "end_idx": 400,
+      "error_text": "SNS",
+      "error": "INVALID_ERROR_RANGE",
+      "reason": "out_of_range"
+    }
+  ]
+}

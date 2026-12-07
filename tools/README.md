@@ -9,6 +9,6 @@
 | `eval_cases/eval500.jsonl` | **실제 호출 케이스 500건**(사용자 제공, 2026-12-04). `gold` 는 조사 제외 정답 구간. 채점은 strict(완전 일치), tolerant(시작 같고 끝 ≤+3자) | `uv run python tools/eval_ease_prompt.py tools/eval_cases/eval500.jsonl --provider solar --quiet --save-raw out.jsonl` |
 | `eval_cases/ease_seed*.jsonl` | 합성 시드 11건(2026-11-30, 12-03). eval500 도입으로 사용 중단, 기록용 | |
 
-2026-12-03 보호 침범 분리: 평가 도구는 `errors`의hit/miss/extra와 `overlapping_errors`의침범건수를구분한다. 원시저장에는두배열을모두보존한다. `expected`문구기반간이평가이므로gold좌표형식의eval500평가는별도좌표평가어댑터를사용한다.
+2026-12-07 D19: 보호·괄호 침범은 재검토 후에도 남으면 502 이므로 평가 도구에서는 API ERROR 행(정답 전부 miss, eval500 은 "최종 실패" 문서)으로 집계된다. 2026-12-03~12-06 결과(D14, 침범 결과를 오탐 예측으로 셈)와 수치를 비교할 때 이 차이를 감안한다. `expected` 문구 기반 간이 평가이므로 gold 좌표 형식의 eval500 평가는 `eval500_runner.py` 를 사용한다.
 
 추론 강도는 `--reasoning-effort low|medium|high`로 지정하며 기본medium입니다. 원시로그에도전달값을기록합니다.

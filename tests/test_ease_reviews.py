@@ -15,11 +15,35 @@ from tests.conftest import HEADERS, FakeLLM, load_example
 URL = "/api/v1/ease/reviews"
 
 
-def _assert_error(resp: Any, status: int, code: str, message: str) -> None:
-    """D4 확정: 오류 본문은 code·error·message 세 필드. 헤더로는 구분을 보내지 않는다."""
+PAREN_502 = ("PARENTHESIS_SPAN_DETECTED", "AI 응답에 괄호 안 구간이 탐지 결과로 포함되었습니다.")
+PROTECTED_502 = ("PROTECTED_SPAN_DETECTED", "AI 응답에 보호 구간이 탐지 결과로 포함되었습니다.")
+
+
+def _assert_error(resp: Any, status: int, code: str, message: str, details: list[dict[str, Any]] | None = None) -> None:
+    """D4 확정: 오류 본문은 code·error·message 세 필드. 헤더로는 구분을 보내지 않는다.
+
+    보호 구간 입력 오류(D20, 2026-12-07)에만 항목별 `details` 가 덧붙고, 그 외 오류에는 키 자체가 없다.
+    """
     assert resp.status_code == status
-    assert resp.json() == {"code": status, "error": code, "message": message}
+    expected: dict[str, Any] = {"code": status, "error": code, "message": message}
+    if details is not None:
+        expected["details"] = details
+    assert resp.json() == expected
     assert "X-Error-Code" not in resp.headers
+
+
+def _detail(index: int, span: dict[str, Any], error: str, reason: str, with_index: int | None = None) -> dict[str, Any]:
+    d: dict[str, Any] = {
+        "index": index,
+        "start_idx": span["start_idx"],
+        "end_idx": span["end_idx"],
+        "error_text": span["error_text"],
+        "error": error,
+        "reason": reason,
+    }
+    if with_index is not None:
+        d["with_index"] = with_index
+    return d
 
 
 # --- 정상 흐름 ---------------------------------------------------------------
@@ -59,7 +83,7 @@ def test_spec_example_round_trip(client: TestClient, fake_llm: FakeLLM) -> None:
 def test_no_errors_returns_empty_list(client: TestClient) -> None:
     resp = client.post(URL, json={"text": "쉬운 문장입니다."}, headers=HEADERS)
     assert resp.status_code == 200
-    assert resp.json() == {"text": "쉬운 문장입니다.", "errors": [], "overlapping_errors": []}
+    assert resp.json() == {"text": "쉬운 문장입니다.", "errors": []}  # [표 8] 원형, 침범 배열 없음(D19)
 
 
 def test_reasoning_effort_defaults_to_medium(client: TestClient, fake_llm: FakeLLM) -> None:
@@ -84,21 +108,15 @@ def test_invalid_reasoning_effort_rejected_before_llm(client: TestClient, fake_l
     assert fake_llm.calls == []
 
 
-def test_overlap_response_example_round_trip(client: TestClient, fake_llm: FakeLLM) -> None:
-    expected = load_example("api2-ease-reviews.overlap.response.json")
-    fake_llm.respond_with(
-        [{"start_idx": 0, "end_idx": 3}, {"start_idx": 5, "end_idx": 8}, {"start_idx": 10, "end_idx": 12}]
-    )
-    resp = client.post(
-        URL,
-        json={
-            "text": expected["text"],
-            "protected_spans": [{"start_idx": 0, "end_idx": 3, "error_text": "전담반"}],
-        },
-        headers=HEADERS,
-    )
-    assert resp.status_code == 200
+def test_invalid_spans_error_example_round_trip(client: TestClient, fake_llm: FakeLLM) -> None:
+    """D20 예시 JSON: 정상 1, 문구 틀림 1, 겹침 2, 범위 밖 1 → 400 ERROR_TEXT_MISMATCH + details 4건, LLM 미호출."""
+    request = load_example("api2-ease-reviews.invalid-spans.request.json")
+    expected = load_example("api2-ease-reviews.invalid-spans.error.json")
+    resp = client.post(URL, json=request, headers=HEADERS)
+    assert resp.status_code == 400
     assert resp.json() == expected
+    assert [d["index"] for d in resp.json()["details"]] == [1, 2, 3, 4]
+    assert fake_llm.calls == []
 
 
 def test_protected_spans_optional_and_text_preserved(client: TestClient) -> None:
@@ -116,28 +134,16 @@ def test_protected_spans_optional_and_text_preserved(client: TestClient) -> None
         {"start_idx": 0, "end_idx": 8},  # 보호 구간을 완전히 포함
     ],
 )
-def test_result_overlapping_protected_span_is_separated(
+def test_result_overlapping_protected_span_is_502_after_retries(
     client: TestClient, fake_llm: FakeLLM, ai_span: dict[str, int]
 ) -> None:
-    """침범 결과가 있어도 정상 탐지를 살리고 두 배열로 나누어 HTTP200 반환한다."""
+    """D19(2026-12-07, 명세 [표 9] 복귀): 침범이 하나라도 남으면 정상 탐지(리플릿)가 있어도 요청 전체가 502 다."""
     text = "전담반과 리플릿"
-    fake_llm.respond_with([ai_span, {"start_idx": 5, "end_idx": 8}])  # 정상 결과 리플릿도 함께
+    fake_llm.respond_with([ai_span, {"start_idx": 5, "end_idx": 8}])  # 매 시도 같은 침범
     body = {"text": text, "protected_spans": [{"start_idx": 0, "end_idx": 3, "error_text": "전담반"}]}
     resp = client.post(URL, json=body, headers=HEADERS)
-    assert resp.status_code == 200
-    trimmed_end = ai_span["start_idx"] + len(text[ai_span["start_idx"] : ai_span["end_idx"]].rstrip())
-    assert resp.json() == {
-        "text": text,
-        "errors": [{"start_idx": 5, "end_idx": 8, "error_text": "리플릿"}],
-        "overlapping_errors": [
-            {
-                "start_idx": ai_span["start_idx"],
-                "end_idx": trimmed_end,
-                "error_text": text[ai_span["start_idx"] : trimmed_end],
-                "overlap_types": ["protected_span"],
-            }
-        ],
-    }
+    _assert_error(resp, 502, *PROTECTED_502)
+    assert len(fake_llm.calls) == 3
 
 
 def test_result_adjacent_to_protected_span_is_allowed(client: TestClient, fake_llm: FakeLLM) -> None:
@@ -150,25 +156,14 @@ def test_result_adjacent_to_protected_span_is_allowed(client: TestClient, fake_l
     assert resp.json()["errors"] == [{"start_idx": 3, "end_idx": 6, "error_text": "리플릿"}]
 
 
-def test_parenthesis_and_protected_overlaps_are_both_returned(client: TestClient, fake_llm: FakeLLM) -> None:
-    """다른 종류의 침범을 모두 보존하고 모델이 반환한 순서와 무관하게 위치순으로 정렬한다."""
+def test_invasion_code_follows_position_order_not_model_order(client: TestClient, fake_llm: FakeLLM) -> None:
+    """두 종류 침범이 섞이면 위치순 첫 침범 항목(전담반, 사용자 보호)의 코드다. 모델 반환 순서는 무관(D8 규칙)."""
     text = "전담반과 (QR) 안내"
     body = {"text": text, "protected_spans": [{"start_idx": 0, "end_idx": 3, "error_text": "전담반"}]}
     fake_llm.respond_with([{"start_idx": 0, "end_idx": 3}, {"start_idx": 6, "end_idx": 8}])
-    first = client.post(URL, json=body, headers=HEADERS)
-    assert first.status_code == 200
-    assert first.json() == {
-        "text": text,
-        "errors": [],
-        "overlapping_errors": [
-            {"start_idx": 0, "end_idx": 3, "error_text": "전담반", "overlap_types": ["protected_span"]},
-            {"start_idx": 6, "end_idx": 8, "error_text": "QR", "overlap_types": ["parenthesis"]},
-        ],
-    }
+    _assert_error(client.post(URL, json=body, headers=HEADERS), 502, *PROTECTED_502)
     fake_llm.respond_with([{"start_idx": 6, "end_idx": 8}, {"start_idx": 0, "end_idx": 3}])
-    second = client.post(URL, json=body, headers=HEADERS)
-    assert second.status_code == 200
-    assert second.json() == first.json()
+    _assert_error(client.post(URL, json=body, headers=HEADERS), 502, *PROTECTED_502)
 
 
 def test_no_protected_spans_means_no_protected_overlap(client: TestClient, fake_llm: FakeLLM) -> None:
@@ -228,11 +223,7 @@ def test_fullwidth_parenthesis_span_detected(client: TestClient, fake_llm: FakeL
     text = "정보무늬（QR 코드）로 접속"
     fake_llm.respond_with([{"start_idx": 5, "end_idx": 7}])
     resp = client.post(URL, json={"text": text}, headers=HEADERS)
-    assert resp.status_code == 200
-    assert resp.json()["errors"] == []
-    assert resp.json()["overlapping_errors"] == [
-        {"start_idx": 5, "end_idx": 7, "error_text": "QR", "overlap_types": ["parenthesis"]}
-    ]
+    _assert_error(resp, 502, *PAREN_502)
 
 
 def test_llm_code_fence_tolerated(client: TestClient, fake_llm: FakeLLM) -> None:
@@ -325,9 +316,11 @@ LEAFLET = TEXT_WITH_PARENS.find("리플릿")  # 5
     ],
 )
 def test_protected_span_out_of_range(client: TestClient, fake_llm: FakeLLM, span: dict[str, Any]) -> None:
-    """괄호는 정상인 원문에서 범위 오류만 단독 발생 → 400 INVALID_ERROR_RANGE, LLM 미호출."""
+    """괄호는 정상인 원문에서 범위 오류만 단독 발생 → 400 INVALID_ERROR_RANGE + details, LLM 미호출."""
     resp = client.post(URL, json={"text": TEXT_WITH_PARENS, "protected_spans": [span]}, headers=HEADERS)
-    _assert_error(resp, 400, "INVALID_ERROR_RANGE", RANGE_MSG)
+    _assert_error(
+        resp, 400, "INVALID_ERROR_RANGE", RANGE_MSG, [_detail(0, span, "INVALID_ERROR_RANGE", "out_of_range")]
+    )
     assert fake_llm.calls == []
 
 
@@ -349,67 +342,116 @@ def test_protected_span_end_at_text_length_is_valid(client: TestClient) -> None:
     ],
 )
 def test_protected_span_text_mismatch(client: TestClient, fake_llm: FakeLLM, span: dict[str, Any]) -> None:
-    """범위는 유효하지만 문구가 다름 → 400 ERROR_TEXT_MISMATCH, LLM 미호출."""
+    """범위는 유효하지만 문구가 다름 → 400 ERROR_TEXT_MISMATCH + details, LLM 미호출."""
     resp = client.post(URL, json={"text": TEXT_WITH_PARENS, "protected_spans": [span]}, headers=HEADERS)
-    _assert_error(resp, 400, "ERROR_TEXT_MISMATCH", MISMATCH_MSG)
+    _assert_error(
+        resp, 400, "ERROR_TEXT_MISMATCH", MISMATCH_MSG, [_detail(0, span, "ERROR_TEXT_MISMATCH", "text_mismatch")]
+    )
     assert fake_llm.calls == []
 
 
 def test_protected_span_text_mismatch_on_spec_example(client: TestClient, fake_llm: FakeLLM) -> None:
     request = load_example("api2-ease-reviews.request.json")
-    request["protected_spans"] = [{"start_idx": 53, "end_idx": 56, "error_text": "전담팀"}]
+    bad = {"start_idx": 53, "end_idx": 56, "error_text": "전담팀"}
+    request["protected_spans"] = [bad]
     resp = client.post(URL, json=request, headers=HEADERS)
-    _assert_error(resp, 400, "ERROR_TEXT_MISMATCH", MISMATCH_MSG)
+    _assert_error(
+        resp, 400, "ERROR_TEXT_MISMATCH", MISMATCH_MSG, [_detail(0, bad, "ERROR_TEXT_MISMATCH", "text_mismatch")]
+    )
     assert fake_llm.calls == []
 
 
-def test_only_one_bad_span_among_many_fails_whole_request(client: TestClient, fake_llm: FakeLLM) -> None:
+def test_only_one_bad_span_among_many_fails_whole_request_and_is_named(client: TestClient, fake_llm: FakeLLM) -> None:
+    """D20: 정상 항목은 details 에 나오지 않고, 틀린 항목만 배열 위치(index)와 사유로 돌려준다."""
+    bad = {"start_idx": JEON, "end_idx": JEON + 3, "error_text": "전담팀"}
     body = {
         "text": TEXT_WITH_PARENS,
-        "protected_spans": [
-            {"start_idx": LEAFLET, "end_idx": LEAFLET + 3, "error_text": "리플릿"},  # 정상
-            {"start_idx": JEON, "end_idx": JEON + 3, "error_text": "전담팀"},  # 틀림
-        ],
+        "protected_spans": [{"start_idx": LEAFLET, "end_idx": LEAFLET + 3, "error_text": "리플릿"}, bad],  # 정상, 틀림
     }
     resp = client.post(URL, json=body, headers=HEADERS)
-    _assert_error(resp, 400, "ERROR_TEXT_MISMATCH", MISMATCH_MSG)
+    _assert_error(
+        resp, 400, "ERROR_TEXT_MISMATCH", MISMATCH_MSG, [_detail(1, bad, "ERROR_TEXT_MISMATCH", "text_mismatch")]
+    )
     assert fake_llm.calls == []
 
 
 def test_range_error_reported_before_mismatch_within_span(client: TestClient) -> None:
     """같은 구간이 범위도 밖이고 문구도 다르면 범위 오류가 먼저다."""
-    body = {"text": "짧은 글", "protected_spans": [{"start_idx": 2, "end_idx": 10, "error_text": "다른말"}]}
-    resp = client.post(URL, json=body, headers=HEADERS)
-    _assert_error(resp, 400, "INVALID_ERROR_RANGE", RANGE_MSG)
+    bad = {"start_idx": 2, "end_idx": 10, "error_text": "다른말"}
+    resp = client.post(URL, json={"text": "짧은 글", "protected_spans": [bad]}, headers=HEADERS)
+    _assert_error(resp, 400, "INVALID_ERROR_RANGE", RANGE_MSG, [_detail(0, bad, "INVALID_ERROR_RANGE", "out_of_range")])
 
 
-def test_first_bad_span_in_list_order_wins(client: TestClient) -> None:
-    """여러 구간이 각각 다른 오류면 목록 순서상 먼저인 구간의 오류가 보고된다."""
-    body = {
-        "text": TEXT_WITH_PARENS,
-        "protected_spans": [
-            {"start_idx": JEON, "end_idx": JEON + 3, "error_text": "전담팀"},  # 문구 틀림 (먼저)
-            {"start_idx": JEON, "end_idx": N + 50, "error_text": "전담반"},  # 범위 밖
+def test_all_bad_spans_are_listed_and_first_in_list_order_decides_error(client: TestClient) -> None:
+    """여러 구간이 각각 다른 오류면 최상위 error 는 목록 순서상 먼저인 구간의 것이고, details 에는 모두 나온다."""
+    mismatch = {"start_idx": JEON, "end_idx": JEON + 3, "error_text": "전담팀"}  # 문구 틀림 (먼저)
+    out = {"start_idx": JEON, "end_idx": N + 50, "error_text": "전담반"}  # 범위 밖
+    resp = client.post(URL, json={"text": TEXT_WITH_PARENS, "protected_spans": [mismatch, out]}, headers=HEADERS)
+    _assert_error(
+        resp,
+        400,
+        "ERROR_TEXT_MISMATCH",
+        MISMATCH_MSG,
+        [
+            _detail(0, mismatch, "ERROR_TEXT_MISMATCH", "text_mismatch"),
+            _detail(1, out, "INVALID_ERROR_RANGE", "out_of_range"),
         ],
-    }
-    resp = client.post(URL, json=body, headers=HEADERS)
-    _assert_error(resp, 400, "ERROR_TEXT_MISMATCH", MISMATCH_MSG)
+    )
+    resp = client.post(URL, json={"text": TEXT_WITH_PARENS, "protected_spans": [out, mismatch]}, headers=HEADERS)
+    _assert_error(
+        resp,
+        400,
+        "INVALID_ERROR_RANGE",
+        RANGE_MSG,
+        [
+            _detail(0, out, "INVALID_ERROR_RANGE", "out_of_range"),
+            _detail(1, mismatch, "ERROR_TEXT_MISMATCH", "text_mismatch"),
+        ],
+    )
+
+
+def test_mixed_valid_mismatch_and_overlapping_spans_are_all_reported(client: TestClient, fake_llm: FakeLLM) -> None:
+    """정상 1 + 문구 틀림 1 + 서로 겹치는 2. 겹침은 두 항목 모두 with_index 로 서로를 가리킨다."""
+    ok = {"start_idx": LEAFLET, "end_idx": LEAFLET + 3, "error_text": "리플릿"}
+    mismatch = {"start_idx": QR, "end_idx": QR + 2, "error_text": "qr"}
+    a = {"start_idx": JEON, "end_idx": JEON + 3, "error_text": "전담반"}
+    b = {"start_idx": JEON + 1, "end_idx": JEON + 4, "error_text": "담반이"}
+    resp = client.post(URL, json={"text": TEXT_WITH_PARENS, "protected_spans": [ok, mismatch, a, b]}, headers=HEADERS)
+    _assert_error(
+        resp,
+        400,
+        "ERROR_TEXT_MISMATCH",
+        MISMATCH_MSG,
+        [
+            _detail(1, mismatch, "ERROR_TEXT_MISMATCH", "text_mismatch"),
+            _detail(2, a, "INVALID_ERROR_RANGE", "overlapping", with_index=3),
+            _detail(3, b, "INVALID_ERROR_RANGE", "overlapping", with_index=2),
+        ],
+    )
+    assert fake_llm.calls == []
+
+
+def test_out_of_range_span_is_excluded_from_overlap_check(client: TestClient) -> None:
+    out = {"start_idx": 0, "end_idx": 999, "error_text": "가"}
+    ok = {"start_idx": JEON, "end_idx": JEON + 3, "error_text": "전담반"}
+    resp = client.post(URL, json={"text": TEXT_WITH_PARENS, "protected_spans": [out, ok]}, headers=HEADERS)
+    _assert_error(resp, 400, "INVALID_ERROR_RANGE", RANGE_MSG, [_detail(0, out, "INVALID_ERROR_RANGE", "out_of_range")])
 
 
 @pytest.mark.parametrize(
-    "span,code,msg",
+    "span,code,msg,reason",
     [
-        ({"start_idx": 0, "end_idx": 5000, "error_text": "가"}, "INVALID_ERROR_RANGE", RANGE_MSG),
-        ({"start_idx": 0, "end_idx": 1, "error_text": "나"}, "ERROR_TEXT_MISMATCH", MISMATCH_MSG),
+        ({"start_idx": 0, "end_idx": 5000, "error_text": "가"}, "INVALID_ERROR_RANGE", RANGE_MSG, "out_of_range"),
+        ({"start_idx": 0, "end_idx": 1, "error_text": "나"}, "ERROR_TEXT_MISMATCH", MISMATCH_MSG, "text_mismatch"),
     ],
 )
 def test_protected_span_errors_take_priority_over_input_limit(
-    client: TestClient, fake_llm: FakeLLM, span: dict[str, Any], code: str, msg: str
+    client: TestClient, fake_llm: FakeLLM, span: dict[str, Any], code: str, msg: str, reason: str
 ) -> None:
     """길이 초과(413)와 보호 구간 오류(400)가 동시에 있으면 보호 구간 400 이 먼저다."""
     body = {"text": "가" * 2001, "protected_spans": [span]}  # 한도 2000 초과
     resp = client.post(URL, json=body, headers=HEADERS)
-    _assert_error(resp, 400, code, msg)
+    _assert_error(resp, 400, code, msg, [_detail(0, span, code, reason)])
     assert fake_llm.calls == []
 
 
@@ -435,31 +477,53 @@ def test_unknown_fields_are_ignored(client: TestClient, fake_llm: FakeLLM) -> No
 
 
 @pytest.mark.parametrize(
-    "spans",
+    "spans,reason",
     [
-        [
-            {"start_idx": 35, "end_idx": 38, "error_text": "전담반"},
-            {"start_idx": 35, "end_idx": 38, "error_text": "전담반"},
-        ],
-        [
-            {"start_idx": 35, "end_idx": 38, "error_text": "전담반"},
-            {"start_idx": 36, "end_idx": 39, "error_text": "담반이"},
-        ],
-        [
-            {"start_idx": 36, "end_idx": 39, "error_text": "담반이"},
-            {"start_idx": 35, "end_idx": 38, "error_text": "전담반"},
-        ],
-        [
-            {"start_idx": 35, "end_idx": 39, "error_text": "전담반이"},
-            {"start_idx": 36, "end_idx": 38, "error_text": "담반"},
-        ],
+        (
+            [
+                {"start_idx": 35, "end_idx": 38, "error_text": "전담반"},
+                {"start_idx": 35, "end_idx": 38, "error_text": "전담반"},
+            ],
+            "duplicate",
+        ),
+        (
+            [
+                {"start_idx": 35, "end_idx": 38, "error_text": "전담반"},
+                {"start_idx": 36, "end_idx": 39, "error_text": "담반이"},
+            ],
+            "overlapping",
+        ),
+        (
+            [
+                {"start_idx": 36, "end_idx": 39, "error_text": "담반이"},
+                {"start_idx": 35, "end_idx": 38, "error_text": "전담반"},
+            ],
+            "overlapping",
+        ),
+        (
+            [
+                {"start_idx": 35, "end_idx": 39, "error_text": "전담반이"},
+                {"start_idx": 36, "end_idx": 38, "error_text": "담반"},
+            ],
+            "overlapping",
+        ),
     ],
 )
 def test_overlapping_or_duplicate_protected_spans_rejected(
-    client: TestClient, fake_llm: FakeLLM, spans: list[dict[str, Any]]
+    client: TestClient, fake_llm: FakeLLM, spans: list[dict[str, Any]], reason: str
 ) -> None:
+    """D20: 겹침·중복은 두 항목을 모두 details 에 넣고 with_index 로 상대를 가리킨다. 목록 순서(index)대로 정렬."""
     resp = client.post(URL, json={"text": TEXT_WITH_PARENS, "protected_spans": spans}, headers=HEADERS)
-    _assert_error(resp, 400, "INVALID_ERROR_RANGE", RANGE_MSG)
+    _assert_error(
+        resp,
+        400,
+        "INVALID_ERROR_RANGE",
+        RANGE_MSG,
+        [
+            _detail(0, spans[0], "INVALID_ERROR_RANGE", reason, with_index=1),
+            _detail(1, spans[1], "INVALID_ERROR_RANGE", reason, with_index=0),
+        ],
+    )
     assert fake_llm.calls == []
 
 
@@ -486,9 +550,11 @@ def test_unicode_normalization_is_strict(client: TestClient, fake_llm: FakeLLM) 
 
     nfd = unicodedata.normalize("NFD", "전담반")
     assert nfd != "전담반" and len(nfd) == 9
-    spans = [{"start_idx": JEON, "end_idx": JEON + 3, "error_text": nfd}]
-    resp = client.post(URL, json={"text": TEXT_WITH_PARENS, "protected_spans": spans}, headers=HEADERS)
-    _assert_error(resp, 400, "ERROR_TEXT_MISMATCH", MISMATCH_MSG)
+    bad = {"start_idx": JEON, "end_idx": JEON + 3, "error_text": nfd}
+    resp = client.post(URL, json={"text": TEXT_WITH_PARENS, "protected_spans": [bad]}, headers=HEADERS)
+    _assert_error(
+        resp, 400, "ERROR_TEXT_MISMATCH", MISMATCH_MSG, [_detail(0, bad, "ERROR_TEXT_MISMATCH", "text_mismatch")]
+    )
     assert fake_llm.calls == []
 
 
@@ -615,7 +681,8 @@ def test_production_default_limit_is_20000() -> None:
     assert Settings(_env_file=None).ease_max_input_chars == 20000
 
 
-# --- 출력 형식 오류 재시도 (2026-12-04 확정: 최대 3회, validation_feedback. 침범·전송 실패는 재시도 없음) ---
+# --- 출력 검증 실패 재시도 (2026-12-04 확정: 최대 3회, validation_feedback. 2026-12-07 D19: 침범도 재검토 대상.
+# 전송 실패는 재시도 없음) ---
 
 
 def test_format_failure_retries_with_feedback_then_succeeds(client: TestClient, fake_llm: FakeLLM) -> None:
@@ -653,15 +720,31 @@ def test_truncated_output_is_retried_then_502(client: TestClient, fake_llm: Fake
     assert len(fake_llm.calls) == 3
 
 
-def test_overlap_is_not_retried(client: TestClient, fake_llm: FakeLLM) -> None:
-    """침범은 D14 대로 overlapping_errors 로 분리 반환되며 재시도 대상이 아니다."""
+def test_invasion_is_retried_with_feedback_then_502(client: TestClient, fake_llm: FakeLLM) -> None:
+    """침범(D19)은 형식 오류와 같이 피드백을 넣어 재검토하고, 3회 모두 남으면 502 PROTECTED_SPAN_DETECTED."""
     text = "전담반과 리플릿"
     body = {"text": text, "protected_spans": [{"start_idx": 0, "end_idx": 3, "error_text": "전담반"}]}
     fake_llm.respond_with([{"start_idx": 0, "end_idx": 3}, {"start_idx": 5, "end_idx": 8}])
     resp = client.post(URL, json=body, headers=HEADERS)
-    assert resp.status_code == 200 and len(fake_llm.calls) == 1
-    assert resp.json()["errors"] == [{"start_idx": 5, "end_idx": 8, "error_text": "리플릿"}]
-    assert resp.json()["overlapping_errors"][0]["overlap_types"] == ["protected_span"]
+    _assert_error(resp, 502, *PROTECTED_502)
+    assert len(fake_llm.calls) == 3
+    first, second, third = (json.loads(u) for _, u in fake_llm.calls)
+    assert "validation_feedback" not in first
+    assert "침범한 구간: [0,3)" in second["validation_feedback"]
+    assert "protected_spans 에 지정된 구간" in third["validation_feedback"]
+    assert fake_llm.reasoning_efforts == ["medium", "medium", "medium"]
+
+
+def test_invasion_retry_succeeds_when_model_corrects(client: TestClient, fake_llm: FakeLLM) -> None:
+    text = "전담반과 리플릿"
+    body = {"text": text, "protected_spans": [{"start_idx": 0, "end_idx": 3, "error_text": "전담반"}]}
+    fake_llm.queue = [
+        json.dumps({"errors": [{"start_idx": 0, "end_idx": 3}, {"start_idx": 5, "end_idx": 8}]}),
+        json.dumps({"errors": [{"start_idx": 5, "end_idx": 8}]}),
+    ]
+    resp = client.post(URL, json=body, headers=HEADERS)
+    assert resp.status_code == 200 and len(fake_llm.calls) == 2
+    assert resp.json() == {"text": text, "errors": [{"start_idx": 5, "end_idx": 8, "error_text": "리플릿"}]}
 
 
 def test_transport_errors_are_not_retried(client: TestClient, fake_llm: FakeLLM) -> None:
@@ -707,14 +790,12 @@ def test_invalid_ai_response(client: TestClient, fake_llm: FakeLLM, content: str
 
 
 def test_parenthesis_span_detected(client: TestClient, fake_llm: FakeLLM) -> None:
+    """명세 [표 9] 원문: 괄호 안 구간이 탐지 결과에 포함되면 502 PARENTHESIS_SPAN_DETECTED (재검토 3회 후)."""
     text = "정보무늬(QR 코드)로 접속"
     fake_llm.respond_with([{"start_idx": 5, "end_idx": 7, "error_text": "QR"}])
     resp = client.post(URL, json={"text": text}, headers=HEADERS)
-    assert resp.status_code == 200
-    assert resp.json()["errors"] == []
-    assert resp.json()["overlapping_errors"] == [
-        {"start_idx": 5, "end_idx": 7, "error_text": "QR", "overlap_types": ["parenthesis"]}
-    ]
+    _assert_error(resp, 502, *PAREN_502)
+    assert len(fake_llm.calls) == 3
 
 
 def test_external_service_error(client: TestClient, fake_llm: FakeLLM) -> None:

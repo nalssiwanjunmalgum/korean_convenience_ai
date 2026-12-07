@@ -138,7 +138,6 @@ async def run(
     client = RecordingClient(OpenAICompatibleClient(settings))
     service = EaseReviewService(client, settings)
     total_hit = total_miss = total_extra = 0
-    total_overlapping = 0
     q12: Counter[str] = Counter()
     raw_out = save_raw.open("a", encoding="utf-8") if save_raw else None
     for case in cases:
@@ -172,7 +171,6 @@ async def run(
                     )
                 continue
             spans = [(e.start_idx, e.end_idx, e.error_text) for e in resp.errors]
-            total_overlapping += len(resp.overlapping_errors)
             if client.last_raw:
                 q12.update(q12_stats(client.last_raw["content"], spans))
             if raw_out:
@@ -182,7 +180,6 @@ async def run(
                             "case": case.id,
                             "attempt": attempt,
                             "errors": [e.model_dump() for e in resp.errors],
-                            "overlapping_errors": [e.model_dump() for e in resp.overlapping_errors],
                             "raw": client.last_raw,
                         },
                         ensure_ascii=False,
@@ -199,16 +196,9 @@ async def run(
             total_extra += sum(extra.values())
             detected = ", ".join(f"{e.error_text}[{e.start_idx}:{e.end_idx}]" for e in resp.errors) or "(없음)"
             print(f"  [{attempt}] 탐지: {detected}")
-            if resp.overlapping_errors:
-                overlapping = ", ".join(
-                    f"{e.error_text}[{e.start_idx}:{e.end_idx}]({','.join(e.overlap_types)})"
-                    for e in resp.overlapping_errors
-                )
-                print(f"       보호 침범: {overlapping}")
             print(f"       hit={hit}/{sum(exp.values())}  miss={dict(miss) or '-'}  extra={dict(extra) or '-'}")
     print(
         f"\n합계: hit={total_hit} miss={total_miss} extra={total_extra}"
-        f" overlapping={total_overlapping}"
         f" | tokens in={client.input_tokens} out={client.output_tokens} | model={settings.llm_model}"
     )
     print(f"Q12 집계: {dict(q12)}")

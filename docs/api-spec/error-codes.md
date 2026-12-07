@@ -4,7 +4,9 @@
 오류 응답 본문은 공통으로 `{"code": <HTTP 상태 코드>, "message": "<문구>"}`이며, API 4의 확정 실패에만 `"success": false`가 추가된다.
 "오류 구분" 문자열은 원본 문서의 표에만 등장하고 응답 본문 필드로는 정의되어 있지 않았다. 구현은 D4 확정(2026-12-02)에 따라 본문 `error` 필드로 노출한다: `{"code": 400, "error": "INVALID_REQUEST", "message": "..."}`. 용이성 API에 먼저 적용하며, 다른 API 구현 시 같은 형식을 쓴다.
 
-> 2026-12-03 변경: API2의 `PARENTHESIS_SPAN_DETECTED` / `PROTECTED_SPAN_DETECTED` 전체실패 정책을 종료했다. 침범은HTTP200의 `overlapping_errors`로 반환한다. 코드 상수는 과거 이력 호환을 위해 보존하지만 현재 API2는 해당502를 발생시키지 않는다.
+> 2026-12-07 변경(D19): API 2 의 `PARENTHESIS_SPAN_DETECTED`(원본 [표 9] 행) / `PROTECTED_SPAN_DETECTED`(D8 추가) 502 를 다시 발생시킨다. 2026-12-03~12-06 의 `overlapping_errors` 분리 반환(D14)은 철회됐다. 침범은 형식 오류와 같이 최대 3회 재검토한 뒤 남으면 실패한다.
+>
+> 2026-12-07 변경(D20): API 2 의 400 `INVALID_ERROR_RANGE` / `ERROR_TEXT_MISMATCH` 응답에는 항목별 `details` 배열이 덧붙는다(`index`, `start_idx`, `end_idx`, `error_text`, `error`, `reason`, 겹침·중복은 `with_index`). 예시는 `examples/api2-ease-reviews.invalid-spans.error.json`.
 
 ## 오류 구분 × API 매트릭스
 
@@ -22,6 +24,8 @@
 | `INTERNAL_ERROR` | 500 | O | O | O | O | O | O |
 | `INVALID_AI_RESPONSE` | 502 | O | O | | | | |
 | `RESPONSE_TEXT_MISMATCH` | 502 | O | O | | | | |
+| `PARENTHESIS_SPAN_DETECTED` | 502 | | O | | | | |
+| `PROTECTED_SPAN_DETECTED` | 502 | | O (D8 추가) | | | | |
 | `RAG_UNAVAILABLE` | 503 | O | | | | | |
 | `EXTERNAL_SERVICE_ERROR` | 503 | O | O | | | | |
 | `DB_READ_FAILED` | 503 | | | O | | | |
@@ -60,6 +64,8 @@
 | `INVALID_AI_RESPONSE` | 502 | 2 | AI 응답 형식, 구간 오류 | AI 응답이 검토 결과 규격을 충족하지 않습니다. |
 | `RESPONSE_TEXT_MISMATCH` | 502 | 1 | 응답 오류 구간 원문 불일치(참조 사례 포함) | AI 응답 또는 참조 사례의 error_text가 원문과 일치하지 않습니다. |
 | `RESPONSE_TEXT_MISMATCH` | 502 | 2 | 응답 오류 구간 원문 불일치 | AI 응답의 error_text가 원문과 일치하지 않습니다. |
+| `PARENTHESIS_SPAN_DETECTED` | 502 | 2 | AI 응답에 괄호 구간 포함 (재검토 후에도 남음) | AI 응답에 괄호 안 구간이 탐지 결과로 포함되었습니다. |
+| `PROTECTED_SPAN_DETECTED` | 502 | 2 | AI 응답에 보호 구간 포함 (재검토 후에도 남음, D8 추가 코드) | AI 응답에 보호 구간이 탐지 결과로 포함되었습니다. |
 | `RAG_UNAVAILABLE` | 503 | 1 | RAG 연결, 참조 조회 실패 | 참조 사례를 조회하지 못했습니다. |
 | `EXTERNAL_SERVICE_ERROR` | 503 | 1, 2 | 외부 AI 서비스 호출 실패 | 외부 AI 서비스를 이용하지 못했습니다. |
 | `DB_READ_FAILED` | 503 | 3 | 사례 저장소 조회 실패 | RAG 사례를 조회하지 못했습니다. |

@@ -1,6 +1,6 @@
 """API 2 용이성 검토 흐름.
 
-검증(400/413) → LLM 호출(503/504) → 응답 검증(502, AI 결과 간 겹침은 재검토) → 비침범·침범 결과 분류 → 응답.
+검증(400/413) → LLM 호출(503/504) → 응답 검증(502: 형식·좌표 오류, 보호 구간 침범, AI 결과 간 겹침은 재검토) → 응답.
 """
 
 from __future__ import annotations
@@ -17,20 +17,19 @@ from app.errors import ApiError, ErrorCode
 from app.llm.base import LLMClient, LLMTimeoutError, LLMUnavailableError
 from app.llm.prompts.ease import SYSTEM_PROMPT, build_user_prompt
 from app.schemas.common import Span
-from app.schemas.ease import EaseReviewRequest, EaseReviewResponse, OverlappingSpan, OverlapType
+from app.schemas.ease import EaseReviewRequest, EaseReviewResponse
 from app.services.spans import (
     Range,
     overlaps,
     parenthesis_spans,
-    validate_input_spans,
-    validate_no_span_overlap,
     validate_parentheses,
+    validate_protected_spans,
 )
 
 logger = logging.getLogger(__name__)
 
 _CODE_FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
-_MAX_FEEDBACK_PAIRS = 10  # 겹친 쌍은 구간 수에 따라 급격히 늘 수 있어 피드백·로그에는 앞 10쌍만 적는다
+_MAX_FEEDBACK_PAIRS = 10  # 겹친 쌍·침범 구간은 수가 급격히 늘 수 있어 피드백·로그에는 앞 10건만 적는다
 
 
 @dataclass(frozen=True)
@@ -51,37 +50,35 @@ class EaseReviewService:
 
     async def review(self, request: EaseReviewRequest) -> EaseReviewResponse:
         text = request.text
-        # 전처리 순서(2026-12-02 확정): 빈 원문 → 괄호 짝 → 괄호 구간을 보호 구간에 병합
-        #   → 합친 목록 전체 범위·원문 대조 → 사용자 구간 간 겹침·중복 → 길이 한도
+        # 전처리 순서(2026-12-02 확정, 2026-12-07 D20): 빈 원문 → 괄호 짝 → 사용자 보호 구간 전체 검사
+        #   (범위·원문 대조·구간 간 겹침을 항목별로 모아 400) → 길이 한도 → 괄호 구간을 보호 구간에 병합.
+        # 서버가 만든 괄호 구간은 원문에서 잘라 만든 것이라 검사가 필요 없다.
         if not text.strip():
             raise ApiError(ErrorCode.INVALID_REQUEST, detail="text is empty or whitespace only")
         validate_parentheses(text)
-        parens = parenthesis_spans(text)
-        protected_spans = request.protected_spans + [
-            Span(start_idx=s, end_idx=e, error_text=text[s:e]) for s, e in parens
-        ]
-        validate_input_spans(text, protected_spans)  # 서버가 만든 괄호 구간은 항상 통과한다
-        validate_no_span_overlap(request.protected_spans)  # 사용자 구간끼리만 검사
+        validate_protected_spans(text, request.protected_spans)
         if len(text) > self._settings.ease_max_input_chars:
             raise ApiError(
                 ErrorCode.INPUT_LIMIT_EXCEEDED,
                 detail=f"len={len(text)} > {self._settings.ease_max_input_chars}",
             )
-
-        # 후처리에서 침범 종류를 모두 표시하기 위해 사용자 보호 구간과 괄호 구간을 구분한다.
+        parens = parenthesis_spans(text)
+        protected_spans = request.protected_spans + [
+            Span(start_idx=s, end_idx=e, error_text=text[s:e]) for s, e in parens
+        ]
+        # 후처리에서 침범 종류별 502 코드를 고르기 위해 사용자 보호 구간과 괄호 구간을 구분해 둔다.
         protected: list[Range] = [(s.start_idx, s.end_idx) for s in request.protected_spans]
 
         system_prompt = SYSTEM_PROMPT
         if self._settings.ease_prompt_suffix:
             system_prompt = SYSTEM_PROMPT + "\n\n" + self._settings.ease_prompt_suffix
 
-        # AI 출력 형식 오류(502 INVALID_AI_RESPONSE)는 사유를 validation_feedback 으로 넣어 최대 N회 재호출한다
-        # (2026-12-04 확정). 침범은 overlapping_errors 로 분리 반환하므로 재시도 대상이 아니고(D14),
-        # 전송 실패·시간 초과(503/504)도 재시도하지 않는다(D3).
+        # AI 출력 검증 실패는 사유를 validation_feedback 으로 넣어 최대 N회 재호출한다(D16, 2026-12-04).
+        # 대상: 형식·좌표 오류(502 INVALID_AI_RESPONSE), 보호·괄호 구간 침범(D19, 2026-12-07 복귀),
+        # AI 결과끼리 겹침(Q12-4). 전송 실패·시간 초과(503/504)는 재시도하지 않는다(D3).
         feedback: str | None = None
         attempts = self._settings.llm_validation_attempts
         errors: list[Span] = []
-        overlapping_errors: list[OverlappingSpan] = []
         for attempt in range(1, attempts + 1):
             user_prompt = build_user_prompt(text, protected_spans, self._settings.ease_offset_guide, feedback)
             try:
@@ -117,41 +114,70 @@ class EaseReviewService:
                 logger.info("llm_validation_retry attempt=%d code=%s detail=%s", attempt, exc.code, exc.detail)
                 continue
 
-            # 2026-12-03 사용자 변경(D14): 보호 구간 침범은 502 대신 별도 배열로 반환하고 재시도하지 않는다.
-            errors, overlapping_errors = split_by_protection(spans, parens, protected)
-
+            # 보호 구간 침범(D19, 2026-12-07): 명세 [표 9]대로 하나라도 있으면 요청 전체가 502 다. 단 형식 오류와
+            # 같이 피드백을 넣어 재검토할 기회를 주고, 재검토를 다 써도 남으면 위치순 첫 침범 항목의 코드로 실패한다.
+            invasions = find_invasions(spans, parens, protected)
             # AI 결과끼리 겹침(Q12-4, 2026-12-04 확정): 프롬프트 규칙 위반이므로 형식 오류와 같이 재검토한다.
-            # 검사는 호출 시스템이 하이라이트하는 비침범 결과(errors) 사이에서만 한다. 침범 결과는 D14 대로
-            # 분리 반환되므로 재검토 사유가 되지 않고, 침범 결과와 겹친다는 이유로 정상 결과를 버리지 않는다.
-            # 재검토를 다 써도 겹치면 502 대신 겹친 구간들을 하나의 연속 구간으로 합친다(2026-12-04 변경).
-            # 정보를 버리지 않고 호출 시스템에 겹친 하이라이트가 나가지 않는다. 문서 전체를 실패시키지 않는다.
-            clashes = overlapping_pairs(errors)
-            if not clashes:
+            # 재검토를 다 써도 겹치면 502 대신 겹친 구간들을 하나의 연속 구간으로 합친다(정보를 버리지 않고
+            # 호출 시스템에 겹친 하이라이트가 나가지 않는다). 침범과 겹침이 함께 있으면 한 피드백에 둘 다 적는다.
+            clashes = overlapping_pairs(spans)
+            if not invasions and not clashes:
+                errors = spans
                 break
-            shown = clashes[:_MAX_FEEDBACK_PAIRS]
-            detail = ", ".join(f"[{a.start_idx},{a.end_idx})·[{b.start_idx},{b.end_idx})" for a, b in shown)
-            if len(clashes) > len(shown):
-                detail += f" 외 {len(clashes) - len(shown)}쌍"
+
+            parts: list[str] = []
+            invasion_detail = ""
+            if invasions:
+                shown_inv = invasions[:_MAX_FEEDBACK_PAIRS]
+                invasion_detail = ", ".join(f"[{s.start_idx},{s.end_idx})" for s, _ in shown_inv)
+                if len(invasions) > len(shown_inv):
+                    invasion_detail += f" 외 {len(invasions) - len(shown_inv)}건"
+                parts.append(INVASION_FEEDBACK + " " + invasion_detail)
+            clash_detail = ""
+            if clashes:
+                shown = clashes[:_MAX_FEEDBACK_PAIRS]
+                clash_detail = ", ".join(f"[{a.start_idx},{a.end_idx})·[{b.start_idx},{b.end_idx})" for a, b in shown)
+                if len(clashes) > len(shown):
+                    clash_detail += f" 외 {len(clashes) - len(shown)}쌍"
+                parts.append(OVERLAP_FEEDBACK + " " + clash_detail)
+            codes = "+".join(([invasions[0][1].value] if invasions else []) + (["AI_SPAN_OVERLAP"] if clashes else []))
             if attempt < attempts:
-                feedback = OVERLAP_FEEDBACK + " " + detail
-                logger.info("llm_validation_retry attempt=%d code=AI_SPAN_OVERLAP detail=%s", attempt, detail)
+                feedback = " ".join(parts)
+                logger.info(
+                    "llm_validation_retry attempt=%d code=%s detail=%s",
+                    attempt,
+                    codes,
+                    " / ".join(filter(None, [invasion_detail, clash_detail])),
+                )
                 continue
-            before = len(errors)
-            errors = merge_overlaps(errors, text)
+
+            if invasions:
+                first_span, code = invasions[0]
+                logger.warning(
+                    "llm_protection_invasion_unresolved attempts=%d code=%s detail=%s", attempt, code, invasion_detail
+                )
+                first = f"[{first_span.start_idx}:{first_span.end_idx}]"
+                raise ApiError(code, detail=f"attempts={attempt} first={first} {invasion_detail}")
+            before = len(spans)
+            errors = merge_overlaps(spans, text)
             logger.warning(
                 "llm_span_overlap_unresolved attempts=%d merged_away=%d detail=%s",
                 attempt,
                 before - len(errors),
-                detail,
+                clash_detail,
             )
 
-        return EaseReviewResponse(text=text, errors=errors, overlapping_errors=overlapping_errors)
+        return EaseReviewResponse(text=text, errors=errors)
 
 
 FORMAT_FEEDBACK = (
     "errors 배열을 담은 유효한 JSON 객체를 끝까지 출력하세요. "
     "각 항목은 정수 start_idx·end_idx 만 포함하고 0 ≤ start_idx < end_idx ≤ len(text) 이며 "
     "공백만인 구간은 안 됩니다."
+)
+INVASION_FEEDBACK = (
+    "errors 의 구간은 protected_spans 에 지정된 구간(괄호 구간 포함)과 한 글자라도 겹치면 안 됩니다. "
+    "겹치는 표현은 전체를 제외하고 겹치지 않는 구간만 출력하세요. 침범한 구간:"
 )
 OVERLAP_FEEDBACK = (
     "errors 의 구간은 서로 겹치면 안 됩니다. 각 구간을 원문과 다시 대조해 겹치지 않는 구간만 출력하세요. 겹친 구간:"
@@ -209,24 +235,21 @@ def _trim_edges(text: str, start: int, end: int) -> tuple[int, int]:
     return start, end
 
 
-def split_by_protection(
-    spans: list[Span], parens: list[Range], protected: list[Range]
-) -> tuple[list[Span], list[OverlappingSpan]]:
-    """AI 결과를 비침범(errors)과 침범(overlapping_errors)으로 나눈다(D14). 입력 순서를 유지한다."""
-    errors: list[Span] = []
-    overlapping_errors: list[OverlappingSpan] = []
+def find_invasions(spans: list[Span], parens: list[Range], protected: list[Range]) -> list[tuple[Span, ErrorCode]]:
+    """괄호·사용자 보호 구간을 침범한 AI 결과를 위치순으로 돌려준다(D19).
+
+    괄호 침범은 502 PARENTHESIS_SPAN_DETECTED(명세 [표 9] 원문), 사용자 보호 구간 침범은
+    502 PROTECTED_SPAN_DETECTED(D8).
+    한 구간이 둘 다 침범하면 명세 원문 코드인 괄호 침범으로 분류한다.
+    """
+    found: list[tuple[Span, ErrorCode]] = []
     for span in spans:
         rng = (span.start_idx, span.end_idx)
-        overlap_types: list[OverlapType] = []
         if any(overlaps(rng, p) for p in parens):
-            overlap_types.append("parenthesis")
-        if any(overlaps(rng, p) for p in protected):
-            overlap_types.append("protected_span")
-        if overlap_types:
-            overlapping_errors.append(OverlappingSpan(**span.model_dump(), overlap_types=overlap_types))
-        else:
-            errors.append(span)
-    return errors, overlapping_errors
+            found.append((span, ErrorCode.PARENTHESIS_SPAN_DETECTED))
+        elif any(overlaps(rng, p) for p in protected):
+            found.append((span, ErrorCode.PROTECTED_SPAN_DETECTED))
+    return found
 
 
 def _unique_sorted(spans: Iterable[Span]) -> list[Span]:
@@ -249,8 +272,8 @@ def merge_overlaps(spans: list[Span], text: str) -> list[Span]:
     """위치순 정렬된 목록에서 서로 겹치는 구간들을 하나의 연속 구간(합집합)으로 합친다.
 
     맞닿음은 합치지 않는다. 연쇄로 겹치면 한 구간이 된다. 합친 구간의 error_text 는 원문에서 다시 채운다.
-    겹치는 구간들의 합집합은 구성 구간이 덮는 위치의 합과 정확히 같아 새 위치를 더하지 않으므로, 비침범 결과를 합쳐도
-    새 침범은 생기지 않는다(침범했다면 구성 구간이 이미 overlapping_errors 로 분류됐다).
+    겹치는 구간들의 합집합은 구성 구간이 덮는 위치의 합과 정확히 같아 새 위치를 더하지 않으므로, 침범이 없는
+    결과를 합쳐도 새 침범은 생기지 않는다(구성 구간이 침범했다면 이미 502 로 실패했다).
     """
     merged: list[Span] = []
     for span in spans:

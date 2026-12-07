@@ -20,10 +20,13 @@ API_KEY = "test-key"
 HEADERS = {"Authorization": f"Bearer {API_KEY}"}
 
 
-def assert_error(resp: Any, status: int, code: str, message: str) -> None:
-    """D4 확정: 오류 본문은 code·error·message 세 필드."""
+def assert_error(resp: Any, status: int, code: str, message: str, details: list[dict[str, Any]] | None = None) -> None:
+    """D4 확정: 오류 본문은 code·error·message 세 필드. 보호 구간 입력 오류(D20)에만 details 가 덧붙는다."""
     assert resp.status_code == status
-    assert resp.json() == {"code": status, "error": code, "message": message}
+    expected: dict[str, Any] = {"code": status, "error": code, "message": message}
+    if details is not None:
+        expected["details"] = details
+    assert resp.json() == expected
 
 
 def load_example(name: str) -> dict[str, object]:

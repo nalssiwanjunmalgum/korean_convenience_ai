@@ -5,8 +5,8 @@
 | 파일 | 내용 |
 |---|---|
 | `api1-accuracy-reviews.{request,response,error}.json` | API 1 정확성 검토. 보호 구간 1개, 오류 3개(참조 사례 각 1개) |
-| `api2-ease-reviews.{request,response,error}.json` | API2용이성. 보호4개, 괄호1개, 비침범탐지1개, 침범배열빈목록 |
-| `api2-ease-reviews.overlap.response.json` | 비침범1개, 사용자보호침범1개, 괄호침범1개를HTTP200으로분리반환 |
+| `api2-ease-reviews.{request,response,error}.json` | API 2 용이성. 보호 구간 4개, 괄호 1개, 탐지 1개 |
+| `api2-ease-reviews.invalid-spans.{request,error}.json` | D20(2026-12-07) 보호 구간 오류 응답. 정상 1, 문구 틀림 1, 서로 겹침 2, 범위 밖 1 → 400 `ERROR_TEXT_MISMATCH` + `details` 4건. 구현 응답을 그대로 저장했으며 원본 명세에는 없는 예시 |
 | `api3-rag-examples-query.{request,response,error}.json` | API 3 RAG 사례 조회 (`RAG-A-001`) |
 | `api4-rag-examples-create.{request,response,error}.json` | API 4 RAG 사례 저장. 같은 원문의 오류 3건 → `RAG-A-001~003`. 오류 예시에 `success: false` 포함 |
 | `api5-rag-examples-delete.{request,response,error}.json` | API 5 RAG 사례 삭제 |

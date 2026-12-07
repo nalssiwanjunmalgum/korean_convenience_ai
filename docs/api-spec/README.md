@@ -87,10 +87,14 @@ AccuracyError              # API 1 출력 errors[]
   explanation: str         # 비어 있지 않음
   references: AccuracyReference[]   # 없으면 []
 
-EaseError = Span           # API 2 출력 errors[] (비침범)
-OverlappingEaseError        # API 2 출력 overlapping_errors[] (침범)
-  + Span
-  overlap_types: ("parenthesis" | "protected_span")[]  # 해당 사유 모두
+EaseError = Span           # API 2 출력 errors[] (보호·괄호 구간을 침범한 결과는 반환하지 않고 502, D19)
+
+ProtectedSpanDetail        # API 2 400 보호 구간 오류의 details[] (D20, 2026-12-07)
+  index: int               # protected_spans 배열 위치
+  start_idx, end_idx, error_text   # 요청 값 그대로
+  error: "INVALID_ERROR_RANGE" | "ERROR_TEXT_MISMATCH"
+  reason: "out_of_range" | "text_mismatch" | "overlapping" | "duplicate"
+  with_index?: int         # overlapping / duplicate 일 때 상대 항목 위치
 
 RagExampleInput            # API 4 입력 items[]
   text: str
@@ -131,7 +135,7 @@ ErrorResponse
 7. **API 4 중복 판정**: `text, start_idx, end_idx, error_type, replacement_text`가 모두 같으면(삭제된 사례 제외, text는 공백, 줄바꿈까지 비교) 신규 생성 없이 기존 rag_id를 반환해야 한다. 같은 요청 안에서 동일 사례가 반복되면 rag_ids에도 같은 ID가 반복된다.
 8. **API 4 시간 초과 응답**: 저장 결과가 불명확한 504에는 `success: false`를 붙이지 않는다. 그 외 확정 실패에는 붙인다.
 9. **API 5 멱등성**: 이미 삭제한 사례의 재요청은 같은 결과(`deleted`)를 반환하고, 처음부터 없던 사례만 404다. 삭제 시작 시 검색에서 먼저 제외하고, 후속 삭제가 실패해도 검색 제외 상태를 유지한다.
-10. **API 2 보호 구간 침범** (2026-12-03 변경): 괄호, 사용자 보호 구간과 겹치는 AI 탐지를 `overlapping_errors`에, 비침범 탐지를 `errors`에 나누어 HTTP200으로 반환한다. 침범 항목에는 `overlap_types`로 사유를 모두 표시한다. 괄호 정의는 반각, 전각 소괄호, 중첩은 가장 바깥 쌍이며 짝 불일치는 입력400이다.
+10. **API 2 보호 구간 침범** (2026-12-07 D19, 2026-12-03 D14 철회): 괄호, 사용자 보호 구간과 겹치는 AI 탐지가 하나라도 남으면 [표 9]대로 502(`PARENTHESIS_SPAN_DETECTED` / `PROTECTED_SPAN_DETECTED`, 위치순 첫 침범 항목 기준)로 요청 전체를 실패시킨다. 다만 침범 구간을 피드백으로 알려 최대 3회 재검토한 뒤 실패한다. 괄호 정의는 반각, 전각 소괄호, 중첩은 가장 바깥 쌍이며 짝 불일치는 입력 400이다. 보호 구간 입력 오류 400에는 항목별 `details`가 붙는다(D20).
 11. **API 6 집계 기준**: 요청 **종료 시각**(`completed_at`) 기준, `start_at` 포함, `end_at` 제외. 비용이 발생한 실패 요청도 포함한다. 기록이 없으면 HTTP 200에 `request_count: 0`, `records: []`, 합계 0.
 12. **비용 표현**: 모든 `cost` 값은 소수점 6자리 **문자열**(예: `"3.900000"`), 통화는 `KRW`.
 13. **원본 문서의 사소한 불일치**: 표지 문서버전은 1.00인데 제, 개정 이력은 0.1 초안이다. API 2 예시의 보호 구간 `QR`(184~186)은 괄호 구간 `(QR 코드)` 안에 있어 어차피 탐지 대상이 아니다. 표 번호가 [표 3]부터 시작한다(표 1, 2는 표지의 문서정보, 이력표로 추정).

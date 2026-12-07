@@ -3,12 +3,16 @@
 응답 본문은 {"code": <HTTP 상태 코드>, "error": "<오류 구분>", "message": "<문구>"} (D4 확정, 2026-12-02).
 명세 원문은 code·message 만 예시했고 오류 구분은 [표 9] 열에만 있었다. 호출 시스템이 같은 HTTP 코드 안의
 상황을 구분할 수 있도록 본문 필드 `error` 로 노출한다. 헤더로는 보내지 않는다.
+
+보호 구간 입력 오류(400 INVALID_ERROR_RANGE / ERROR_TEXT_MISMATCH)에는 어느 항목이 왜 틀렸는지 담은
+`details` 배열을 덧붙인다(D20 확정, 2026-12-07). 그 외 오류 응답에는 `details` 키가 없다.
 """
 
 from __future__ import annotations
 
 import logging
 from enum import StrEnum
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -28,8 +32,8 @@ class ErrorCode(StrEnum):
     EXTERNAL_SERVICE_ERROR = "EXTERNAL_SERVICE_ERROR"
     INVALID_AI_RESPONSE = "INVALID_AI_RESPONSE"
     RESPONSE_TEXT_MISMATCH = "RESPONSE_TEXT_MISMATCH"
-    PARENTHESIS_SPAN_DETECTED = "PARENTHESIS_SPAN_DETECTED"
-    PROTECTED_SPAN_DETECTED = "PROTECTED_SPAN_DETECTED"  # 2026-12-02 추가, 명세 [표 9] 보충 필요
+    PARENTHESIS_SPAN_DETECTED = "PARENTHESIS_SPAN_DETECTED"  # 명세 [표 9] 원문 행
+    PROTECTED_SPAN_DETECTED = "PROTECTED_SPAN_DETECTED"  # D8(2026-12-02) 추가, D19(2026-12-07) 복귀. [표 9] 행 보충
     PROCESSING_TIMEOUT = "PROCESSING_TIMEOUT"
     INTERNAL_ERROR = "INTERNAL_ERROR"
 
@@ -68,22 +72,37 @@ EASE_MESSAGES: dict[ErrorCode, str] = {
 }
 
 
-class ApiError(Exception):
-    """명세의 오류 응답으로 변환되는 예외. detail 은 로그에만 남기고 응답에는 넣지 않는다."""
+# 보호 구간 항목별 오류: index, start_idx, end_idx, error_text, error, reason[, with_index]
+ErrorDetail = dict[str, Any]
 
-    def __init__(self, code: ErrorCode, message: str | None = None, detail: str = "") -> None:
+
+class ApiError(Exception):
+    """명세의 오류 응답으로 변환되는 예외.
+
+    detail 은 로그에만 남기고 응답에는 넣지 않는다. details 는 호출 시스템에 돌려주는 항목별 오류 목록이며
+    보호 구간 입력 오류(D20)에서만 채운다.
+    """
+
+    def __init__(
+        self,
+        code: ErrorCode,
+        message: str | None = None,
+        detail: str = "",
+        details: list[ErrorDetail] | None = None,
+    ) -> None:
         self.code = code
         self.status = HTTP_STATUS[code]
         self.message = message or EASE_MESSAGES[code]
         self.detail = detail
+        self.details = details
         super().__init__(f"{code} ({self.status}): {self.message} {detail}".rstrip())
 
 
-def error_response(code: ErrorCode, message: str) -> JSONResponse:
-    return JSONResponse(
-        status_code=HTTP_STATUS[code],
-        content={"code": HTTP_STATUS[code], "error": code.value, "message": message},
-    )
+def error_response(code: ErrorCode, message: str, details: list[ErrorDetail] | None = None) -> JSONResponse:
+    content: dict[str, Any] = {"code": HTTP_STATUS[code], "error": code.value, "message": message}
+    if details is not None:
+        content["details"] = details
+    return JSONResponse(status_code=HTTP_STATUS[code], content=content)
 
 
 def register_error_handlers(app: FastAPI) -> None:
@@ -91,7 +110,7 @@ def register_error_handlers(app: FastAPI) -> None:
     async def _api_error(request: Request, exc: ApiError) -> JSONResponse:
         level = logging.ERROR if exc.status >= 500 else logging.INFO
         logger.log(level, "api_error %s %s detail=%s", request.url.path, exc.code, exc.detail)
-        return error_response(exc.code, exc.message)
+        return error_response(exc.code, exc.message, exc.details)
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:

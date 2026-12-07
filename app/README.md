@@ -11,8 +11,8 @@ FastAPI 애플리케이션 패키지. 실행은 `uv run uvicorn app.main:app --r
 | `dependencies.py` | LLM 클라이언트, 서비스 조립. 테스트에서 override |
 | `schemas/common.py` | `Span` (start_idx, end_idx, error_text, strict) |
 | `schemas/ease.py` | API 2 요청, 응답 모델 |
-| `services/spans.py` | 보호 구간 검증(400), 괄호 구간 계산, 겹침 판정 |
-| `services/ease_review.py` | API 2 흐름: 빈 원문 → 괄호 짝 검사 → 괄호 구간을 보호 구간에 병합 → 합친 목록 검증 → 사용자 구간 간 겹침 → 길이 한도 → LLM → 응답 파싱, 인덱스 검증, `error_text` 채움 → 괄호, 사용자 보호 구간 침범 여부 분류 → errors / overlapping_errors 반환(200) |
+| `services/spans.py` | 보호 구간 전체 검증(400 + 항목별 `details`, D20), 괄호 구간 계산, 겹침 판정 |
+| `services/ease_review.py` | API 2 흐름: 빈 원문 → 괄호 짝 검사 → 사용자 보호 구간 전체 검사(범위, 원문, 구간 간 겹침) → 길이 한도 → 괄호 구간을 보호 구간에 병합 → LLM → 응답 파싱, 인덱스 검증, `error_text` 채움 → 괄호, 사용자 보호 구간 침범·결과 간 겹침 검사(피드백 재검토) → errors 반환(200) 또는 침범 502 |
 | `llm/base.py` | `LLMClient` Protocol, `LLMResult`, 시간 초과, 이용 불가 예외 |
 | `llm/openai_client.py` | Upstage Solar 호출(OpenAI Chat Completions 규격, openai 라이브러리 사용). Solar 전용(2026-12-04). `LLM_TEMPERATURE` 가 비어 있으면 전송하지 않음(gpt-6 계열은 거부). 60초, 재시도 0회(D3 확정) |
 | `llm/prompts/ease.py` | 용이성 검토 시스템 프롬프트(프로토타입 검증본 그대로)와 사용자 메시지(text, protected_spans, offset_guide) |
@@ -28,11 +28,11 @@ FastAPI 애플리케이션 패키지. 실행은 `uv run uvicorn app.main:app --r
 
 ## 명세와 다르게 결정한 점
 
-- AI 출력 형식 오류(502 INVALID_AI_RESPONSE: 파싱, 범위, 공백만, 출력 잘림)는 사유를 `validation_feedback` 으로 넣어 최대 3회(`LLM_VALIDATION_ATTEMPTS`) 재호출, 그래도 실패면 502. 침범(`overlapping_errors`)과 전송 실패(503/504)는 재시도하지 않는다. 최악 처리 시간 3×60초(2026-12-04, D16).
+- AI 출력 검증 실패(형식·좌표 오류 502 INVALID_AI_RESPONSE, 보호·괄호 구간 침범, 결과 간 겹침)는 사유를 `validation_feedback` 으로 넣어 최대 3회(`LLM_VALIDATION_ATTEMPTS`) 재호출. 소진 후 형식 오류는 502 INVALID_AI_RESPONSE, 침범은 502 PARENTHESIS_SPAN_DETECTED / PROTECTED_SPAN_DETECTED, 겹침만 남으면 합치기. 전송 실패(503/504)는 재시도하지 않는다. 최악 처리 시간 3×60초(2026-12-04 D16, 2026-12-07 D19).
 - 시스템 프롬프트는 작업자 V0 73줄, `offset_guide` 는 작업자 청크 형식, temperature 0, max_tokens 32768 전송(2026-12-04, D17).
 
-- 2026-12-03 사용자 변경: 괄호, 사용자 보호 구간 침범으로 전체 실패시키지 않는다. HTTP200에 `errors`(비침범)와 `overlapping_errors`(침범)를 모두 반환한다. 침범 항목은 Span 세 필드에 `overlap_types`를 더하며, `parenthesis`, `protected_span` 중 해당 사유를 모두 표시한다. 두 배열 모두 중복 제거, 위치순 정렬하며 결과가 없으면 `[]`다. 기존 침범502 코드는 더 이상 발생하지 않는다.
-- JSON, 좌표가 잘못된 경우의502와 입력 보호 구간 오류의400은 유지한다.
+- 2026-12-07 D19: 2026-12-03 의 침범 분리 반환(`overlapping_errors`, D14)은 철회했다. 명세 [표 9]대로 침범이 남으면 502 로 요청 전체를 실패시키되, 위 재검토를 거친다. 위치순 첫 침범 항목이 괄호면 PARENTHESIS_SPAN_DETECTED, 사용자 보호면 PROTECTED_SPAN_DETECTED(둘 다면 괄호). 응답은 `text`, `errors` 두 필드다.
+- 2026-12-07 D20: 보호 구간 입력 오류 400(INVALID_ERROR_RANGE / ERROR_TEXT_MISMATCH)에는 `details` 배열을 덧붙인다. 전체를 끝까지 검사하고 잘못된 항목만 `index`, 좌표, `error_text`, `error`, `reason`(`out_of_range` / `text_mismatch` / `overlapping` / `duplicate`), 겹침·중복은 `with_index` 로 기록한다. 최상위 `error` 는 index 가 앞선 항목의 것. 다른 오류 응답에는 `details` 키가 없다.
 
 - 오류 구분 문자열은 본문 `error` 필드로 전달한다(D4 확정 2026-12-02). 명세 원문 예시(`code`, `message`)에 필드 하나를 더한 형태.
 - 괄호 구간은 반각 `( )` 과 전각 `（ ）` 를 모두 인식하고, 중첩은 깊이를 세서 가장 바깥 쌍 전체를 한 구간으로 잡는다. 짝이 맞지 않는 괄호는 잘못된 입력으로 400 `INVALID_REQUEST`(2026-12-02 확정).
