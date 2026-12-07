@@ -115,7 +115,7 @@ async def main():
     resp = await svc.review(EaseReviewRequest(text=req["text"], protected_spans=[Span(**p) for p in req["protected_spans"]]))
     r = rec.last
     print(f"model={r.model} finish={r.finish_reason} in={r.usage.input_tokens} out={r.usage.output_tokens} "
-          f"errors={len(resp.errors)} overlapping={len(resp.overlapping_errors)} text_same={resp.text == req['text']}")
+          f"errors={len(resp.errors)} text_same={resp.text == req['text']}")
     ok = r.finish_reason == "stop" and resp.text == req["text"] and all(req["text"][e.start_idx:e.end_idx] == e.error_text for e in resp.errors)
     sys.exit(0 if ok else 1)
 asyncio.run(main())
@@ -140,7 +140,7 @@ PY
     if [ "$CODE" = "200" ] && PYTHONUTF8=1 runpy_file - <<'PY' "$LOG_DIR/api_response.json"
 import json, sys
 r = json.load(open(sys.argv[1], encoding="utf-8"))
-assert set(r) == {"text", "errors", "overlapping_errors"}, set(r)
+assert set(r) == {"text", "errors"}, set(r)  # [표 8] 원형 (D19, 2026-12-07)
 assert all(set(e) == {"start_idx", "end_idx", "error_text"} and r["text"][e["start_idx"]:e["end_idx"]] == e["error_text"] for e in r["errors"])
 PY
     then record PASS "서버 기동·API 호출 (HTTP 200, 응답 형식 검증)"; else record FAIL "서버 기동·API 호출 (HTTP $CODE)"; fi
