@@ -49,7 +49,7 @@
 | P5-1a | 한도+1 | 413 | `test_input_limit_exceeded` |
 | P5-2 | 길이 초과 + 보호 구간 오류 | 보호 구간 400 먼저 | `test_protected_span_errors_take_priority_over_input_limit` |
 | P5-3 | 코드 포인트 단위 (한글 바이트, 이모지) | 200/413 | `test_input_limit_counts_code_points_not_bytes`, `..._supplementary_plane_as_one` |
-| P5-4 | 운영 기본값 20,000 | — | `test_production_default_limit_is_20000` |
+| P5-4 | 운영 기본값 30,000 (D23) | — | `test_production_default_limit_is_30000` |
 | P6-2 | 괄호 구간 병합 후 LLM 전달 | 병합 목록 | `test_spec_example_round_trip`, `test_parenthesis_spans_merged_into_protected_for_llm` |
 | P7-2 | offset_guide 작업자 청크 형식 기본 전송(2026-12-04), 모드별 생성은 단위 테스트 | — | `test_spec_example_round_trip`, `test_offset_guide_modes` |
 | P7-4 | 전처리 실패 시 LLM 미호출 | calls == [] | 위 400/413 테스트 전부에서 단언 |
@@ -130,7 +130,7 @@
 
 | 시나리오 | 기대 | 테스트 |
 |---|---|---|
-| 설정 기본값 | medium 을 LLM 에 명시적으로 전달, 사용자 메시지에는 없음 | test_reasoning_effort_comes_from_settings_default_medium |
+| 설정 기본값 | high(D23) 를 LLM 에 명시적으로 전달, 사용자 메시지에는 없음 | test_reasoning_effort_comes_from_settings_default_high |
 | 설정 low/medium/high | 설정값 전달 | test_reasoning_effort_setting_reaches_llm |
 | 요청에 reasoning_effort 가 와도 | 모르는 필드로 무시(D11), 설정값 사용, 400 아님 | test_request_reasoning_effort_field_is_ignored |
 | SDK 실제 wire 기본, 지정 | 최상위reasoning_effort필드 | test_l1_request_body_has_system_and_user_messages, test_l1_explicit_reasoning_effort_is_sent |

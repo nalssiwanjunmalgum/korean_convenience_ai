@@ -28,8 +28,8 @@ class Settings(BaseSettings):
     llm_temperature: float | None = 0.0
     llm_max_tokens: int | None = 32768
     # LLM 추론 강도(low/medium/high). 요청 필드였던 D15 를 2026-12-07 D21 로 제거하고 서버 설정으로 고정한다.
-    # 재시도에도 같은 값을 쓴다.
-    llm_reasoning_effort: ReasoningEffort = "medium"
+    # 재시도에도 같은 값을 쓴다. 기본값은 2026-12-08 D23 으로 medium → high (HWP 3.1 본문 "기본 high").
+    llm_reasoning_effort: ReasoningEffort = "high"
     # AI 출력 검증 실패(형식·좌표 오류, 보호·괄호 구간 침범, AI 결과 간 겹침) 시 validation_feedback 을 넣어
     # 다시 호출하는 최대 시도 수 (2026-12-04 확정, 침범 포함은 2026-12-07 D19). 전송 실패(503/504)는 재시도하지 않는다.
     # 최악 처리 시간 = 시도 수 × LLM_TIMEOUT_SECONDS.
@@ -45,8 +45,8 @@ class Settings(BaseSettings):
     # 실험용: 비어 있지 않으면 시스템 프롬프트 뒤에 덧붙인다(tools/eval_ease_prompt.py --prompt-suffix)
     ease_prompt_suffix: str = ""
 
-    # 명세가 "별도 협의"로 남긴 값. 입력 text 최대 길이(코드 포인트)
-    ease_max_input_chars: int = Field(default=20000, gt=0)
+    # 명세가 "별도 협의"로 남긴 값. 입력 text 최대 길이(코드 포인트). D2(2026-12-02) 20,000 → D23(2026-12-08) 30,000
+    ease_max_input_chars: int = Field(default=30000, gt=0)
 
     # "key" 또는 "key:scope1|scope2" 를 쉼표로 나열. scope 생략 시 모든 API 허용
     api_keys: str = ""

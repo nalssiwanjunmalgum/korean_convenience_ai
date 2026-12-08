@@ -164,7 +164,7 @@ def test_p3_invasion_retry_uses_same_reasoning_effort(client: TestClient, fake_l
         '{"errors": []}',
     ]
     post(client)
-    assert fake_llm.reasoning_efforts == ["medium", "medium"]  # 재검토도 설정의 추론 강도(D21, 기본 medium)
+    assert fake_llm.reasoning_efforts == ["high", "high"]  # 재검토도 설정의 추론 강도(D21, 기본 high D23)
 
 
 def test_p3_span_invading_both_parenthesis_and_protected_reports_parenthesis_code(
@@ -375,7 +375,7 @@ def test_p4_overlap_feedback_lists_at_most_ten_pairs(client: TestClient, fake_ll
 def test_p4_overlap_feedback_uses_same_reasoning_effort(client: TestClient, fake_llm: FakeLLM) -> None:
     fake_llm.queue = [json.dumps({"errors": OVERLAPPING}), '{"errors": []}']
     post(client, text=OVERLAP_TEXT)
-    assert fake_llm.reasoning_efforts == ["medium", "medium"]
+    assert fake_llm.reasoning_efforts == ["high", "high"]
 
 
 def test_p4_response_text_is_byte_identical(client: TestClient) -> None:

@@ -86,11 +86,11 @@ def test_no_errors_returns_empty_list(client: TestClient) -> None:
     assert resp.json() == {"text": "쉬운 문장입니다.", "errors": []}  # [표 8] 원형, 침범 배열 없음(D19)
 
 
-def test_reasoning_effort_comes_from_settings_default_medium(client: TestClient, fake_llm: FakeLLM) -> None:
-    """D21(2026-12-07): 추론 강도는 요청 필드가 아니라 서버 설정. 기본값 medium 을 LLM 에 명시적으로 보낸다."""
+def test_reasoning_effort_comes_from_settings_default_high(client: TestClient, fake_llm: FakeLLM) -> None:
+    """D21(2026-12-07): 추론 강도는 요청 필드가 아니라 서버 설정. 기본값(D23 high)을 LLM 에 명시적으로 보낸다."""
     resp = client.post(URL, json={"text": "쉬운 문장입니다."}, headers=HEADERS)
     assert resp.status_code == 200
-    assert fake_llm.reasoning_efforts == ["medium"]
+    assert fake_llm.reasoning_efforts == ["high"]
     assert set(json.loads(fake_llm.calls[0][1])) == {"text", "protected_spans", "offset_guide"}
 
 
@@ -112,10 +112,10 @@ def test_reasoning_effort_setting_reaches_llm(fake_llm: FakeLLM, effort: str) ->
 
 @pytest.mark.parametrize("effort", ["high", None, "invalid", 1])
 def test_request_reasoning_effort_field_is_ignored(client: TestClient, fake_llm: FakeLLM, effort: Any) -> None:
-    """D21 로 제거된 요청 필드는 D11(모르는 필드 무시)에 따라 값이 무엇이든 무시되고 설정값(medium)이 쓰인다."""
+    """D21 로 제거된 요청 필드는 D11(모르는 필드 무시)에 따라 값이 무엇이든 무시되고 설정값(기본 high)이 쓰인다."""
     resp = client.post(URL, json={"text": "쉬운 문장입니다.", "reasoning_effort": effort}, headers=HEADERS)
     assert resp.status_code == 200
-    assert fake_llm.reasoning_efforts == ["medium"]
+    assert fake_llm.reasoning_efforts == ["high"]
 
 
 def test_invalid_spans_error_example_round_trip(client: TestClient, fake_llm: FakeLLM) -> None:
@@ -686,9 +686,9 @@ def test_input_limit_counts_supplementary_plane_as_one(client: TestClient) -> No
     _assert_error(resp, 413, "INPUT_LIMIT_EXCEEDED", LIMIT_MSG)
 
 
-def test_production_default_limit_is_20000() -> None:
-    """D2 확정값. 설정 기본값이 바뀌면 이 테스트와 deviations.md 를 함께 고친다."""
-    assert Settings(_env_file=None).ease_max_input_chars == 20000
+def test_production_default_limit_is_30000() -> None:
+    """D2 확정값(2026-12-08 D23 로 20,000 → 30,000). 설정 기본값이 바뀌면 이 테스트와 deviations.md 를 함께 고친다."""
+    assert Settings(_env_file=None).ease_max_input_chars == 30000
 
 
 # --- 출력 검증 실패 재시도 (2026-12-04 확정: 처음 호출 포함 최대 3회, validation_feedback.
@@ -705,7 +705,7 @@ def test_format_failure_retries_with_feedback_then_succeeds(client: TestClient, 
     first, second = (json.loads(u) for _, u in fake_llm.calls)
     assert "validation_feedback" not in first
     assert "유효한 JSON 객체" in second["validation_feedback"]
-    assert fake_llm.reasoning_efforts == ["medium", "medium"]  # 재시도에도 같은 강도
+    assert fake_llm.reasoning_efforts == ["high", "high"]  # 재시도에도 같은 강도
 
 
 def test_format_failure_three_times_is_502(client: TestClient, fake_llm: FakeLLM) -> None:
@@ -742,7 +742,7 @@ def test_invasion_is_retried_with_feedback_then_502(client: TestClient, fake_llm
     assert "validation_feedback" not in first
     assert "침범한 구간: [0,3)" in second["validation_feedback"]
     assert "protected_spans 에 지정된 구간" in third["validation_feedback"]
-    assert fake_llm.reasoning_efforts == ["medium", "medium", "medium"]
+    assert fake_llm.reasoning_efforts == ["high", "high", "high"]
 
 
 def test_invasion_retry_succeeds_when_model_corrects(client: TestClient, fake_llm: FakeLLM) -> None:

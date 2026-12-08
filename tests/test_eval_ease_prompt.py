@@ -35,7 +35,7 @@ async def test_eval_records_errors_and_raw_with_default_effort(
     assert "overlapping_errors" not in row  # D19 로 응답에서 제거
     assert row["raw"]["content"] == fake_llm.content
     assert len(fake_llm.calls) == 1
-    assert fake_llm.reasoning_efforts == ["medium"]
+    assert fake_llm.reasoning_efforts == ["medium"]  # 도구 CLI 기본값 medium. 서버 기본 high(D23)와 별개
     output = capsys.readouterr().out
     assert "hit=1 miss=0 extra=0" in output and "overlapping=" not in output
 

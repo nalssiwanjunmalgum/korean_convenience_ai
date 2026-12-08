@@ -39,4 +39,4 @@ FastAPI 애플리케이션 패키지. 실행은 `uv run uvicorn app.main:app --r
 
 ## 추론 강도 (2026-12-04 D15 → 2026-12-07 D21)
 
-추론 강도는 서버 설정 `LLM_REASONING_EFFORT`(low/medium/high, 기본 medium)로 정한다. 서비스가 `LLMClient.complete_json` 의 keyword 인자로 넘기고 OpenAI 호환 클라이언트가 요청 최상위 필드로 전송한다. 재검토 호출에도 같은 값을 쓴다. 2026-12-04 에 추가했던 요청 필드 `reasoning_effort`(D15)는 2026-12-07 에 제거했으며, 요청에 들어 있어도 모르는 필드로 무시한다(D11). 시스템, 사용자 프롬프트는 변경하지 않는다.
+추론 강도는 서버 설정 `LLM_REASONING_EFFORT`(low/medium/high, 기본 high. 2026-12-08 D23, 그전 medium)로 정한다. 서비스가 `LLMClient.complete_json` 의 keyword 인자로 넘기고 OpenAI 호환 클라이언트가 요청 최상위 필드로 전송한다. 재검토 호출에도 같은 값을 쓴다. 2026-12-04 에 추가했던 요청 필드 `reasoning_effort`(D15)는 2026-12-07 에 제거했으며, 요청에 들어 있어도 모르는 필드로 무시한다(D11). 시스템, 사용자 프롬프트는 변경하지 않는다.
