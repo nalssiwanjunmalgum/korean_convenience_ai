@@ -28,7 +28,7 @@ FastAPI 애플리케이션 패키지. 실행은 `uv run uvicorn app.main:app --r
 
 ## 명세와 다르게 결정한 점
 
-- AI 출력 검증 실패(형식·좌표 오류 502 INVALID_AI_RESPONSE, 보호·괄호 구간 침범, 결과 간 겹침)는 사유를 `validation_feedback` 으로 넣어 최대 3회(`LLM_VALIDATION_ATTEMPTS`) 재호출. 소진 후 형식 오류는 502 INVALID_AI_RESPONSE, 침범은 502 PARENTHESIS_SPAN_DETECTED / PROTECTED_SPAN_DETECTED, 겹침만 남으면 합치기. 전송 실패(503/504)는 재시도하지 않는다. 최악 처리 시간 3×60초(2026-12-04 D16, 2026-12-07 D19).
+- AI 출력 검증 실패(형식·좌표 오류 502 INVALID_AI_RESPONSE, 보호·괄호 구간 침범, 결과 간 겹침)는 사유를 `validation_feedback` 으로 넣어 처음 호출 포함 최대 3회(`LLM_VALIDATION_ATTEMPTS`, 재검토 2회) 호출. 소진 후 형식 오류는 502 INVALID_AI_RESPONSE, 침범은 502 PARENTHESIS_SPAN_DETECTED / PROTECTED_SPAN_DETECTED, 겹침만 남으면 합치기. 전송 실패(503/504)는 재시도하지 않는다. 최악 처리 시간 3×60초(2026-12-04 D16, 2026-12-07 D19).
 - 시스템 프롬프트는 작업자 V0 73줄, `offset_guide` 는 작업자 청크 형식, temperature 0, max_tokens 32768 전송(2026-12-04, D17).
 
 - 2026-12-07 D19: 2026-12-03 의 침범 분리 반환(`overlapping_errors`, D14)은 철회했다. 명세 [표 9]대로 침범이 남으면 502 로 요청 전체를 실패시키되, 위 재검토를 거친다. 위치순 첫 침범 항목이 괄호면 PARENTHESIS_SPAN_DETECTED, 사용자 보호면 PROTECTED_SPAN_DETECTED(둘 다면 괄호). 응답은 `text`, `errors` 두 필드다.

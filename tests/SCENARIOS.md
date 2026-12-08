@@ -104,7 +104,7 @@
 | Q2-3 | 양끝 공백, 줄바꿈, 전각 공백 다듬기, 안쪽 유지 (Q10-2) | 200 | `test_index_only_response_trims_edge_whitespace`, `test_p2_edge_whitespace_trimmed_inner_kept` |
 | Q2-7 | 끝 문장 부호, 기호 유지 (Q10-3) | 200 | `test_p2_trailing_punctuation_is_not_touched` |
 | Q3-1 | 괄호 바로 앞 단어 | 200 | `test_p3_word_adjacent_before_parenthesis_is_allowed` |
-| Q3-2 | 괄호 포함, 괄호 문자, 걸침, 전각 (D19) | 재검토 3회 후 502 PARENTHESIS_SPAN_DETECTED | `test_p3_overlapping_parenthesis_variants_are_502`, `test_parenthesis_span_detected`, `test_fullwidth_parenthesis_span_detected` |
+| Q3-2 | 괄호 포함, 괄호 문자, 걸침, 전각 (D19) | 3회 호출 후 502 PARENTHESIS_SPAN_DETECTED | `test_p3_overlapping_parenthesis_variants_are_502`, `test_parenthesis_span_detected`, `test_fullwidth_parenthesis_span_detected` |
 | Q3-4 | 두 번째 괄호 그룹 | 502 PARENTHESIS_SPAN_DETECTED | `test_p3_second_parenthesis_group_also_checked` |
 | Q3-5 | 사용자 보호 구간 겹침 4종 (D19) | 정상 결과가 있어도 502 PROTECTED_SPAN_DETECTED, 3회 호출 | `test_result_overlapping_protected_span_is_502_after_retries` |
 | Q3-5a | 보호 구간 끝에 맞닿음 | 200 | `test_result_adjacent_to_protected_span_is_allowed` |

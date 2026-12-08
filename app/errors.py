@@ -31,7 +31,7 @@ class ErrorCode(StrEnum):
     FORBIDDEN = "FORBIDDEN"
     EXTERNAL_SERVICE_ERROR = "EXTERNAL_SERVICE_ERROR"
     INVALID_AI_RESPONSE = "INVALID_AI_RESPONSE"
-    RESPONSE_TEXT_MISMATCH = "RESPONSE_TEXT_MISMATCH"
+    # 502 RESPONSE_TEXT_MISMATCH 는 API 2 에 없음. 서버가 error_text 를 원문에서 채우므로 발생 불가(D6, D22)
     PARENTHESIS_SPAN_DETECTED = "PARENTHESIS_SPAN_DETECTED"  # 명세 [표 9] 원문 행
     PROTECTED_SPAN_DETECTED = "PROTECTED_SPAN_DETECTED"  # D8(2026-12-02) 추가, D19(2026-12-07) 복귀. [표 9] 행 보충
     PROCESSING_TIMEOUT = "PROCESSING_TIMEOUT"
@@ -47,7 +47,6 @@ HTTP_STATUS: dict[ErrorCode, int] = {
     ErrorCode.FORBIDDEN: 403,
     ErrorCode.EXTERNAL_SERVICE_ERROR: 503,
     ErrorCode.INVALID_AI_RESPONSE: 502,
-    ErrorCode.RESPONSE_TEXT_MISMATCH: 502,
     ErrorCode.PARENTHESIS_SPAN_DETECTED: 502,
     ErrorCode.PROTECTED_SPAN_DETECTED: 502,
     ErrorCode.PROCESSING_TIMEOUT: 504,
@@ -64,7 +63,6 @@ EASE_MESSAGES: dict[ErrorCode, str] = {
     ErrorCode.FORBIDDEN: "해당 API를 호출할 권한이 없습니다.",
     ErrorCode.EXTERNAL_SERVICE_ERROR: "외부 AI 서비스를 이용하지 못했습니다.",
     ErrorCode.INVALID_AI_RESPONSE: "AI 응답이 검토 결과 규격을 충족하지 않습니다.",
-    ErrorCode.RESPONSE_TEXT_MISMATCH: "AI 응답의 error_text가 원문과 일치하지 않습니다.",
     ErrorCode.PARENTHESIS_SPAN_DETECTED: "AI 응답에 괄호 안 구간이 탐지 결과로 포함되었습니다.",
     ErrorCode.PROTECTED_SPAN_DETECTED: "AI 응답에 보호 구간이 탐지 결과로 포함되었습니다.",
     ErrorCode.PROCESSING_TIMEOUT: "AI 검토 처리 시간이 초과되었습니다.",

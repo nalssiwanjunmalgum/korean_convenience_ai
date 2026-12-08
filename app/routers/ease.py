@@ -26,7 +26,7 @@ router = APIRouter(prefix="/api/v1/ease", tags=["ease"])
         403: {"description": "FORBIDDEN"},
         413: {"description": "INPUT_LIMIT_EXCEEDED"},
         502: {
-            "description": "INVALID_AI_RESPONSE / RESPONSE_TEXT_MISMATCH / "
+            "description": "INVALID_AI_RESPONSE / "
             "PARENTHESIS_SPAN_DETECTED / PROTECTED_SPAN_DETECTED (재검토 소진 후)"
         },
         503: {"description": "EXTERNAL_SERVICE_ERROR"},

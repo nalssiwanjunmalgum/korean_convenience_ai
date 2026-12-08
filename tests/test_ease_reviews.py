@@ -691,8 +691,8 @@ def test_production_default_limit_is_20000() -> None:
     assert Settings(_env_file=None).ease_max_input_chars == 20000
 
 
-# --- 출력 검증 실패 재시도 (2026-12-04 확정: 최대 3회, validation_feedback. 2026-12-07 D19: 침범도 재검토 대상.
-# 전송 실패는 재시도 없음) ---
+# --- 출력 검증 실패 재시도 (2026-12-04 확정: 처음 호출 포함 최대 3회, validation_feedback.
+# 2026-12-07 D19: 침범도 재검토 대상. 전송 실패는 재시도 없음) ---
 
 
 def test_format_failure_retries_with_feedback_then_succeeds(client: TestClient, fake_llm: FakeLLM) -> None:
@@ -800,7 +800,7 @@ def test_invalid_ai_response(client: TestClient, fake_llm: FakeLLM, content: str
 
 
 def test_parenthesis_span_detected(client: TestClient, fake_llm: FakeLLM) -> None:
-    """명세 [표 9] 원문: 괄호 안 구간이 탐지 결과에 포함되면 502 PARENTHESIS_SPAN_DETECTED (재검토 3회 후)."""
+    """명세 [표 9] 원문: 괄호 안 구간이 탐지 결과에 포함되면 502 PARENTHESIS_SPAN_DETECTED (3회 호출 후)."""
     text = "정보무늬(QR 코드)로 접속"
     fake_llm.respond_with([{"start_idx": 5, "end_idx": 7, "error_text": "QR"}])
     resp = client.post(URL, json={"text": text}, headers=HEADERS)
